@@ -1,13 +1,14 @@
 {
   "name": "abraca-what",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "아브라카왓(Abraca...what?) 2인용 추리 보드게임 — 폰 한 대로 하는 패스 앤 플레이 + AI 대결",
+  "description": "아브라카왓(Abraca...what?) 2인용 추리 보드게임 — 진짜 3D(Three.js/WebGL) 탁자 + 폰 한 대로 하는 패스 앤 플레이 + AI 대결",
   "scripts": {
     "build": "python3 build.py",
     "sounds": "python3 tools/make_sounds.py && python3 tools/make_bgm.py",
     "test": "python3 test/run_tests.py && python3 test/run_ui_tests.py && python3 test/test_sounds.py && python3 test/test_backend.py",
     "test:browser": "python3 test/e2e_browser.py",
+    "test:3d": "python3 test/e2e_3d.py",
     "test:remote": "python3 test/e2e_remote.py",
     "serve": "python3 test/remote_harness.py"
   },

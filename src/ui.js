@@ -27,6 +27,7 @@
     sound: true,
     bgm: true,
     hint: false,
+    d3: true,
     names: ['아빠', '승민']
   };
 
@@ -42,6 +43,7 @@
       var sd = localStorage.getItem('abq.sound'); if (sd !== null) opts.sound = sd !== '0';
       var bg = localStorage.getItem('abq.bgm'); if (bg !== null) opts.bgm = bg !== '0';
       var h = localStorage.getItem('abq.hint'); if (h !== null) opts.hint = h === '1';
+      var d3 = localStorage.getItem('abq.d3'); if (d3 !== null) opts.d3 = d3 !== '0';
       var n0 = localStorage.getItem('abq.name0'); if (n0) opts.names[0] = n0;
       var n1 = localStorage.getItem('abq.name1'); if (n1) opts.names[1] = n1;
     } catch (e) {}
@@ -321,6 +323,34 @@
     return S.turn;
   }
 
+  /* ---------- 진짜 3D (Three.js/WebGL) ---------- */
+
+  function three3d() { return window.Abraca3D || null; }
+
+  // WebGL 이 되고 사용자가 3D 를 켜 두었을 때만 3D 탁자를 쓴다.
+  function use3d() {
+    var D = three3d();
+    if (!D || !D.available) return false;
+    if (opts.d3 === false) return false;
+    try { return !!D.available(); } catch (e) { return false; }
+  }
+
+  // 그려 둔 화면의 .scene-slot 안에 3D 캔버스를 앉히고 판을 넘긴다
+  function sync3d() {
+    var D = three3d();
+    if (!D || !D.attach) return;
+    var slot = null;
+    try { slot = app.querySelector ? app.querySelector('.scene-slot') : null; } catch (e) { slot = null; }
+    if (!slot) { try { D.detach(); } catch (e) {} return; }
+    if (!D.attach(slot)) return;
+    try {
+      D.setGame(S, {
+        viewer: viewer(), hl: lastSlot, peek: peekFace, flip: flipMine,
+        die: tableDie, rolling: tableRoll
+      });
+    } catch (e) {}
+  }
+
   function unownedSecrets() {
     var c = 0;
     for (var i = 0; i < S.secrets.length; i++) if (S.secrets[i].owner === null) c++;
@@ -401,11 +431,17 @@
     else label = '';
     var ai = S.mode === 'ai' && S.turn === 1 ? ' 🤖' : '';
     var net = S.mode === 'remote' ? '<span class="roundtag net">🌐 원격</span>' : '';
+    var D = three3d();
+    var can3d = !!(D && D.available && D.available());
+    var viewBtn = can3d
+      ? '<button class="icobtn' + (use3d() ? ' on' : '') + '" data-act="view" aria-label="3D 시점 전환">' + (use3d() ? '🧊' : '🗺') + '</button>'
+      : '';
     return '<div class="turnbar">'
       + '<span class="roundtag">🎴 ' + S.round + '판</span>'
       + net
       + '<span class="turntag">' + label + ai + '</span>'
       + '<span class="icons">'
+      + viewBtn
       + '<button class="icobtn' + (opts.hint ? ' on' : '') + '" data-act="hint" aria-label="추리 힌트">💡</button>'
       + '<button class="icobtn' + (opts.sound ? ' on' : '') + '" data-act="sound" aria-label="소리">' + (opts.sound ? '🔊' : '🔇') + '</button>'
       + '<button class="icobtn' + (opts.sound && opts.bgm ? ' on' : '') + '" data-act="bgm" aria-label="배경 음악">' + (opts.bgm ? '🎶' : '🎵') + '</button>'
@@ -551,19 +587,75 @@
     return '<div class="guideline"><p>' + tip + '</p></div>';
   }
 
+  // 3D 화면 위아래에 깔리는 HUD — 이름·생명·점수만 얇게
+  function hudHTML(p, side) {
+    var isAi = S.mode === 'ai' && p === 1;
+    var foe = side === 'foe';
+    var avatar = foe ? (isAi ? '🥒' : '🧙') : '🙋';
+    var badge = foe ? (isAi ? 'AI 상대' : '상대') : '나';
+    var sec = S.secretsOwned[p].length;
+    return '<section class="hud hud-' + side + '">'
+      + '<span class="pname"><span class="avatar">' + avatar + '</span><b>' + esc(S.names[p]) + '</b>'
+      + '<span class="badge' + (foe ? '' : ' me') + '">' + badge + '</span></span>'
+      + '<span class="hud-sub">'
+      + (foe
+        ? '👀 <b>' + S.hand[p].length + '</b> · 🔮 <b>' + sec + '</b> · 🃏 <b>' + S.draw.length + '</b>'
+        : '🙈 <b>' + S.hand[p].length + '</b> · 🔮 <b>' + sec + '</b>')
+      + '</span>'
+      + hearts(p) + vpBox(p)
+      + '</section>';
+  }
+
+  // 3D 화면 아래 마법진 띠 — 숫자별 “나온 돌/전체”와 상대 손(👤), 빗나간 숫자
+  function boardStripHTML(v) {
+    var rows = Abraca.deduction(S, v);
+    var html = '';
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var cls = 'bchip c' + r.n;
+      if (r.excluded) cls += ' miss';
+      if (lastSlot === r.n) cls += ' hot';
+      html += '<button class="' + cls + '" data-act="slot" data-n="' + r.n + '" aria-label="' + r.n + '번 돌 ' + r.onBoard + '개">'
+        + '<b>' + r.n + '</b>'
+        + '<i>' + r.onBoard + '/' + r.total + (r.inOpp ? '<span class="opp">·' + r.inOpp + '</span>' : '') + '</i>'
+        + '</button>';
+    }
+    return '<div class="board-strip"><span class="strip-label">🪄 마법진</span>' + html + '</div>';
+  }
+
+  // CSS 로 기울인 2.5D 판 (3D 가 안 되는 기기·시점 전환에 쓰는 판)
+  function tableHTML(v) {
+    return '<div class="tabletop">'
+      + '<div class="seat foe-seat">' + foePanel(1 - v) + '</div>'
+      + '<div class="seat board-seat">' + boardHTML(v) + '</div>'
+      + '<div class="seat my-seat">' + mePanel(v) + '</div>'
+      + '</div>';
+  }
+
   function gameHTML() {
     if (S && S.mode === 'remote' && (S.phase === 'waiting' || S.phase === 'none' || !(S.you === 0 || S.you === 1))) {
       return waitingHTML();
     }
     var v = viewer();
+    var deep = use3d();
+    var board2d = '<div id="board2d" class="board2d' + (deep ? ' hidden2d' : '') + '">' + tableHTML(v) + '</div>';
+    if (deep) {
+      return '<div class="screen game deep3d">'
+        + turnBarHTML()
+        + '<div class="col left">'
+        + hudHTML(1 - v, 'foe')
+        + '<div class="scene-slot"><span class="scene-tip">↔ 끌어서 시점 · 돌을 눌러 자세히</span></div>'
+        + (lastLine ? '<p class="lastline">' + esc(lastLine) + '</p>' : '')
+        + '</div>'
+        + boardStripHTML(v)
+        + '<div class="col right">' + hudHTML(v, 'me') + spellsHTML(v) + '</div>'
+        + board2d
+        + '</div>';
+    }
     return '<div class="screen game">'
       + turnBarHTML()
       + '<div class="col left">'
-      + '<div class="tabletop">'
-      + '<div class="seat foe-seat">' + foePanel(1 - v) + '</div>'
-      + '<div class="seat board-seat">' + boardHTML(v) + '</div>'
-      + '<div class="seat my-seat">' + mePanel(v) + '</div>'
-      + '</div>'
+      + tableHTML(v)
       + (lastLine ? '<p class="lastline">' + esc(lastLine) + '</p>' : '')
       + '</div>'
       + '<div class="col right">' + spellsHTML(v) + '</div>'
@@ -588,9 +680,10 @@
 
   function paint() {
     try {
-      if (!S) { app.innerHTML = startHTML(); return; }
-      if (S.phase === 'gameEnd') { app.innerHTML = endHTML(); return; }
+      if (!S) { app.innerHTML = startHTML(); sync3d(); return; }
+      if (S.phase === 'gameEnd') { app.innerHTML = endHTML(); sync3d(); return; }
       app.innerHTML = gameHTML();
+      sync3d();
     } catch (e) {
       app.innerHTML = '<div class="panel" style="margin-top:40px">화면을 그리다 문제가 생겼어요. 처음으로 돌아갈게요.<br><button class="btn ghost" data-act="home" style="margin-top:10px">처음으로</button></div>';
     }
@@ -765,16 +858,25 @@
     return ptOf(player);
   }
 
-  // 주문이 터지는 자리: 외치는 사람의 패널 → 맞는 사람의 패널
+  // 주문이 터지는 자리: 외치는 사람의 자리 → 맞는 사람의 자리
   function castVfx(ev) {
     var V = window.AbracaVfx;
-    if (!V || !ev) return;
-    var from = anchorPt(ev.player);
-    var to = anchorPt(1 - ev.player);
+    var D = three3d();
+    if (!ev) return;
+    var miss = ev.kind === 'miss' || ev.kind === 'chainFail';
+    var spell = miss ? 'fail' : ev.spell;
+    var from = null, to = null;
+    if (use3d() && D && D.ready() && D.ready()) {
+      try { D.cast(spell, ev); } catch (e) {}
+      try { from = D.screenPoint(ev.player); to = D.screenPoint(1 - ev.player); } catch (e) { from = null; to = null; }
+    }
+    if (!V) return;
+    if (!from) from = anchorPt(ev.player);
+    if (!to) to = anchorPt(1 - ev.player);
     if (!from) from = { x: (window.innerWidth || 360) / 2, y: (window.innerHeight || 640) * 0.72 };
     if (!to) to = { x: (window.innerWidth || 360) / 2, y: (window.innerHeight || 640) * 0.28 };
     var opt = { from: from, to: to, power: ev.roll || 1 };
-    if (ev.kind === 'miss' || ev.kind === 'chainFail') V.cast('fail', opt);
+    if (miss) V.cast('fail', opt);
     else V.cast(ev.spell, opt);
   }
 
@@ -1425,6 +1527,7 @@
     hideSheet();
     hideStage();
     if (window.AbracaVfx) window.AbracaVfx.clear();
+    if (window.Abraca3D) { try { window.Abraca3D.clear(); window.Abraca3D.resetView(); } catch (e) {} }
     paint();
     sfx('start');
     if (S.mode === 'ai') {
@@ -1488,6 +1591,12 @@
       case 'hint':
         opts.hint = !opts.hint;
         savePref('hint', opts.hint ? '1' : '0');
+        sfx('tap');
+        paint();
+        break;
+      case 'view':
+        opts.d3 = opts.d3 === false;
+        savePref('d3', opts.d3 ? '1' : '0');
         sfx('tap');
         paint();
         break;
@@ -1614,6 +1723,13 @@
     loadPrefs();
     if (opts.sound) audioFiles();
     bind();
+    // 3D 탁자에서 돌을 누르면 그 숫자의 속내를 연다
+    var D = three3d();
+    if (D && D.onPick) {
+      D.onPick(function (kind, n) {
+        if (kind === 'slot') handle('slot', { n: String(n) });
+      });
+    }
     paint();
   }
 

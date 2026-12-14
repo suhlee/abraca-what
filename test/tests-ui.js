@@ -245,6 +245,52 @@
   has(hp2, 'data-n="' + pkEv.secret + '"', '3d: 비밀 돌 숫자 ' + pkEv.secret);
   clean(hp2, 'peek');
 
+  /* ---- 15b. 진짜 3D 모듈: WebGL 이 없으면 2D 판, 있으면 HUD + 3D 무대 ---- */
+  var D3 = window.Abraca3D;
+  ok(D3 && typeof D3.available === 'function' && typeof D3.setGame === 'function', '3d: Abraca3D 모듈 있음');
+  ok(!!D3 && D3.available() === false, '3d: 대역 DOM(WebGL 없음)에서는 2D 판');
+  ok(A.options.d3 !== false, '3d: 기본은 3D 켜짐');
+  ok(D3.stats().ok === false, '3d: WebGL 없으면 준비 안 됨');
+  ok(D3.screenPoint(0) === null, '3d: WebGL 없으면 화면 좌표 없음');
+  ok(D3.setGame(t3, { viewer: 0 }) === false, '3d: WebGL 없으면 판을 안 넘긴다');
+  D3.attach(document.getElementById('app'));
+  ok(true, '3d: attach 는 조용히 넘어간다');
+
+  // WebGL 이 되는 것처럼 흉내내면 3D 화면 구성이 나온다
+  var realAvail = D3.available;
+  D3.available = function () { return true; };
+  A.setState(t3);
+  var hd = A.render();
+  has(hd, 'class="scene-slot"', '3d: 3D 무대 자리');
+  has(hd, 'class="hud hud-foe"', '3d: 상대 HUD');
+  has(hd, 'class="hud hud-me"', '3d: 내 HUD');
+  has(hd, 'class="board-strip"', '3d: 마법진 띠');
+  has(hd, 'board2d hidden2d', '3d: 2.5D 판은 화면 밖');
+  has(hd, 'data-act="view"', '3d: 2D↔3D 전환 버튼');
+  eq(count(hd, 'data-act="slot"'), 16, '3d: 띠 8칸 + 2.5D 판 8칸');
+  eq(count(hd, 'class="bchip'), 8, '3d: 띠에 숫자 8개');
+  clean(hd, '3d 화면');
+  ok(hd.indexOf('피클') < 0, '3d: 2인 화면에 피클 없음');
+  var ded3 = Abraca.deduction(t3, 0);
+  for (var dz = 0; dz < ded3.length; dz++) {
+    has(hd, '<i>' + ded3[dz].onBoard + '/' + ded3[dz].total, '3d: ' + ded3[dz].n + '번 띠 개수');
+  }
+  has(hd, 'data-hp="0"', '3d: 내 생명 HUD');
+  has(hd, 'data-hp="1"', '3d: 상대 생명 HUD');
+
+  // 2D 로 바꾸면 3D 무대·HUD·띠가 사라지고 2.5D 판이 돌아온다
+  A.handle('view');
+  var h2d = A.render();
+  ok(h2d.indexOf('class="scene-slot"') < 0, '3d: 끄면 3D 무대 없음');
+  ok(h2d.indexOf('hidden2d') < 0, '3d: 끄면 2.5D 판이 화면에');
+  has(h2d, 'class="tabletop"', '3d: 끄면 2.5D 탁자');
+  ok(h2d.indexOf('class="bchip') < 0, '3d: 끄면 마법진 띠 없음');
+  A.handle('view');
+  ok(A.options.d3 === true, '3d: 다시 켜기');
+  D3.available = realAvail;
+  A.setState(t3);
+  A.paint();
+
   /* ---- 16. 효과음: 주문 8개가 저마다 다른 파일 + 기본 소리 ---- */
   var files = A.audio.files();
   var NAMES = ['spell1', 'spell2', 'spell3', 'spell4', 'spell5', 'spell6', 'spell7', 'spell8',

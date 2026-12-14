@@ -168,9 +168,13 @@ def main():
         for n in sorted(set(SPELL_SOUND.values())):
             if f"{n}: '" not in idx and f'"{n}": ' not in idx:
                 pass  # 매핑은 ui.js 안에 있고 아래에서 따로 본다
-        if "http://" in idx or "https://" in idx:
-            fails.append("index.html 에 바깥 주소가 들어감")
-        if idx.count("<script") < 3:
+        # 바깥에서 무엇도 불러오지 않아야 한다. (three.js 안의 XML 네임스페이스
+        #  문자열 "http://www.w3.org/1999/xhtml" 은 주소가 아니라 상수라서 제외)
+        for pat in (r'src\s*=\s*["\']https?:', r'href\s*=\s*["\']https?:', r'url\(\s*["\']?https?:',
+                    r'@import\s+url\('):
+            if re.search(pat, idx, re.I):
+                fails.append(f"index.html 에 바깥 주소가 들어감 ({pat})")
+        if idx.count("<script") < 4:
             fails.append("index.html 스크립트 조각이 모자람")
 
     ui = (ROOT / "src" / "ui.js").read_text(encoding="utf-8")

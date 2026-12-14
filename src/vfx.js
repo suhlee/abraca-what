@@ -81,7 +81,9 @@
 
   function frame() {
     var t = now();
-    var dt = clamp((t - lastT) / 1000, 0, 0.05);
+    // 느린 기기(또는 3D 장면과 함께 돌 때)에도 연출 길이가 실제 시간과 맞도록
+    // 프레임 간격을 0.2초까지만 잘라 쓴다. 60fps 에서는 0.016초라 그대로다.
+    var dt = clamp((t - lastT) / 1000, 0, 0.2);
     lastT = t;
     step(dt);
     draw();

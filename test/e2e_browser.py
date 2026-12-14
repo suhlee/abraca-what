@@ -19,7 +19,11 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHOTS = pathlib.Path(os.environ.get("SHOTS", "/workspace/tmp/shots"))
-SLOW = 3
+SLOW = int(os.environ.get("SLOW", "3"))
+# 이 검사는 화면 전체 2D 연출·소리·진행을 본다. 그래서 기본은 WebGL 을 끄고(2.5D 판)
+# 돌린다 — 느린 기기의 대체 화면도 함께 검사하는 셈이다.
+# 3D 탁자까지 함께 돌려 보려면 WEBGL=1 (소프트웨어 렌더러에서는 매우 느리다).
+WEBGL = os.environ.get("WEBGL", "0") not in ("0", "", "false")
 
 fails = []
 notes = []
@@ -77,7 +81,7 @@ def main():
 
     with sync_playwright() as pw:
         try:
-            browser = pw.chromium.launch()
+            browser = pw.chromium.launch(args=[] if WEBGL else ["--disable-webgl"])
         except Exception as e:  # pragma: no cover
             print(json.dumps({"ok": False, "skipped": True, "why": "브라우저를 열 수 없음: " + str(e).splitlines()[0]},
                              ensure_ascii=False))
@@ -195,13 +199,13 @@ def main():
             # 연출은 1초 안에 피었다 지므로, 잠깐씩 여러 번 재어 가장 크게 그려진 순간을 본다
             best = {"painted": 0, "items": 0, "kinds": {}}
             first = None
-            for _ in range(9):
+            for _ in range(20):
                 px = page.evaluate(PIX)
                 if first is None:
                     first = px
                 if px["painted"] > best["painted"]:
                     best = {"painted": px["painted"], "items": px["items"], "kinds": px["kinds"] or {}}
-                page.wait_for_timeout(45)
+                page.wait_for_timeout(60)
             kinds = dict(best["kinds"])
             for k, v in (first.get("kinds") or {}).items():
                 kinds[k] = max(kinds.get(k, 0), v)
