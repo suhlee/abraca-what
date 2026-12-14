@@ -219,7 +219,7 @@
                                      W / 2, baseY, Math.max(W, H) * (0.55 + qq * 0.6));
         g2.addColorStop(0, rgba(it.c, a * 0.95));
         g2.addColorStop(0.35, rgba(it.c, a * 0.45));
-        g2.addColorStop(0.75, rgba([120, 20, 60], a * 0.22));
+        g2.addColorStop(0.75, rgba([120, 20, 60], a * 0.13));
         g2.addColorStop(1, rgba([40, 4, 24], 0));
       } catch (e) { g2 = null; }
       cx.globalCompositeOperation = 'source-over';
@@ -357,7 +357,7 @@
         ge = cx.createRadialGradient(W * 0.7, -H * 0.1, 20, W * 0.6, H * 0.3, Math.max(W, H) * 0.95);
         ge.addColorStop(0, rgba([255, 120, 60], a * 0.5));
         ge.addColorStop(0.45, rgba([140, 30, 40], a * 0.34));
-        ge.addColorStop(1, rgba([16, 4, 12], a * 0.72));
+        ge.addColorStop(1, rgba([16, 4, 12], a * 0.42));
       } catch (e) { ge = null; }
       cx.globalCompositeOperation = 'source-over';
       cx.globalAlpha = 1;
@@ -1813,7 +1813,7 @@
         ph: rand(0, TAU), drag: 0.99
       });
     }
-    vignette([120, 30, 10], 0.26, 1100);
+    vignette([120, 30, 10], 0.15, 1100);
   }
 
   function dragon(from, to) {

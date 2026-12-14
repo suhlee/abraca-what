@@ -133,7 +133,7 @@ def main():
         page.click('[data-act="pick"][data-n="7"]')
         page.wait_for_timeout(80)
         page.click('[data-act="go"]')
-        page.wait_for_function("(ms) => (window.AbracaVfx.stats().age || 0) >= ms", arg=1240, timeout=20000, polling=25)
+        page.wait_for_function("(ms) => (window.AbracaVfx.stats().age || 0) >= ms", arg=900, timeout=20000, polling=25)
         page.evaluate(FREEZE)
         page.wait_for_timeout(90)
         page.screenshot(path=str(shots / "flow-meteor.png"))
