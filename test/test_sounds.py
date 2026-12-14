@@ -11,10 +11,11 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-NAMES = ["fire", "shadow", "heal", "owl", "thunder", "blizzard", "fail", "dice", "victory", "click", "start"]
+SPELLS = [f"spell{i}" for i in range(1, 9)]
+NAMES = SPELLS + ["fail", "dice", "victory", "click", "start"]
 BGM = "bgm"
-# 주문 → 소리 (게임 규칙과 맞물린 표)
-SPELL_SOUND = {1: "fire", 2: "shadow", 3: "heal", 4: "owl", 5: "thunder", 6: "blizzard", 7: "fire", 8: "heal"}
+# 주문 → 소리 (게임 규칙과 맞물린 표) — 주문마다 저마다 다른 파일
+SPELL_SOUND = {i: f"spell{i}" for i in range(1, 9)}
 
 fails = []
 
@@ -123,6 +124,21 @@ def main():
             fails.append(f"{n}: 클리핑 위험 peak {peak} dB")
         if mean is None or mean < -34:
             fails.append(f"{n}: 너무 조용함 mean {mean} dB")
+        # 주문 연출은 1.2~1.4초라 소리도 그만큼 길고 묵직해야 한다
+        if n in SPELLS and dur < 1.2:
+            fails.append(f"{n}: 주문 소리가 짧음 {dur:.2f}s (1.2초 이상)")
+
+    # 주문 8개의 소리가 서로 다른 파일인가 (해시까지 다름)
+    import hashlib
+    digests = {}
+    for n in SPELLS:
+        p = ROOT / "sounds" / (n + ".mp3")
+        if not p.exists():
+            continue
+        d = hashlib.md5(p.read_bytes()).hexdigest()
+        if d in digests:
+            fails.append(f"{n}: {digests[d]} 와 같은 소리 (md5 {d[:8]})")
+        digests[d] = n
 
     # ── 빌드 결과
     idx_p = ROOT / "index.html"
@@ -136,6 +152,15 @@ def main():
         for n in NAMES:
             if f"sounds/{n}.mp3" not in idx:
                 fails.append(f"index.html 이 sounds/{n}.mp3 를 안 씀")
+        # 연출 캔버스는 화면 전체(100vw × 100dvh)를 덮고 게임 화면 위에 있어야 한다
+        vfx_css = idx[idx.find("#vfx {"): idx.find("#vfx {") + 240]
+        for want in ("100vw", "100dvh", "z-index: 90"):
+            if want not in vfx_css:
+                fails.append(f"#vfx 가 화면 전체를 덮지 않음 ({want} 없음)")
+        # 3D 탁자: 원근감과 기울인 판, 입체 돌
+        for want in ("perspective: 950px", "rotateX(26deg)", "stone3d", ".tabletop", "backface-visibility"):
+            if want not in idx:
+                fails.append(f"index.html 에 3D 탁자 요소({want}) 없음")
         if "sounds/bgm.mp3" not in idx:
             fails.append("index.html 이 sounds/bgm.mp3 를 안 씀")
         if ".loop = true" not in idx and ".loop=true" not in idx:

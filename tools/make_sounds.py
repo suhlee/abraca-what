@@ -266,227 +266,327 @@ def glide_notes(notes, dur_each, wave_fn, amp=0.5, decay=0.5):
     return out
 
 
-# ---------------------------------------------------------------- 소리 9 + 2
+# ---------------------------------------------------------------- 주문 8 + 기본
 
-def s_fire():
-    """#1 용용이의 분노 / #7 불덩이 작렬 — 포효 + 화염 + 폭발."""
-    dur = 1.45
+def formant(x, freqs, gains):
+    """여러 공명을 겹쳐 포효·목소리의 '울림'을 만든다."""
+    out = np.zeros(len(x))
+    for f, g in zip(freqs, gains):
+        out += resonant(x, f, q=6.0) * g
+    return out
+
+
+def s_spell1():
+    """#1 용용이의 분노 — 낮게 끓는 포효가 터지고 불길이 솟는다."""
+    dur = 1.55
     out = silence(dur)
 
-    # 1) 솟구치는 불길 (0 ~ 0.30s): 위로 스윕하는 대역 노이즈
-    whoosh = noise(0.32)
-    sweep_band = time_varying(
-        whoosh,
+    # 1) 숨을 들이켜는 불씨 (0 ~ 0.24s)
+    inhale = bandpass(noise(0.24), 500, 3800)
+    itt = np.arange(len(inhale)) / SR
+    inhale *= (itt / 0.24) ** 2.2
+    place(out, norm(inhale, 0.28), 0.0)
+
+    # 2) 낮게 끓는 포효 (0.10 ~ 0.95s): 거친 파형 두 겹 + 목소리 공명
+    growl_f = vibrato(sweep(58, 88, 0.85, curve=0.8), 0.85, rate=6.2, depth=0.09)
+    growl = saw(growl_f, 0.85, harmonics=13) + 0.6 * square(growl_f * 0.5, 0.85, harmonics=5)
+    growl = np.tanh(growl * 1.9) * 0.7
+    growl = lowpass(growl, 1600)
+    growl = growl + formant(growl, (520, 1180, 2400), (0.7, 0.45, 0.22))
+    growl *= adsr_env(0.85, a=0.09, d=0.16, s=0.72, r=0.34)
+    place(out, norm(growl, 0.50), 0.10)
+
+    # 3) 이글거리는 불길 (0.18 ~ 1.1s): 위로 솟는 대역 노이즈
+    flame = noise(0.95)
+    flame = time_varying(
+        flame,
         lambda f, t: (
-            1.0 / np.sqrt(1.0 + (f / (700 + 5200 * (t / 0.32))) ** 2)
-            * (1.0 / np.sqrt(1.0 + (220 / np.maximum(f, 1)) ** 2))
-            * math.sin(min(1.0, t / 0.32) * math.pi) ** 0.7
+            1.0 / np.sqrt(1.0 + (f / (600 + 5200 * (t / 0.95))) ** 2)
+            * 1.0 / np.sqrt(1.0 + (240 / np.maximum(f, 1)) ** 2)
+            * (0.35 + 0.65 * abs(math.sin(t * 9.0)))
         ),
     )
-    place(out, norm(sweep_band, 0.55), 0.0)
+    place(out, norm(flame, 0.34), 0.18)
 
-    # 2) 낮은 포효 (0.02 ~ 0.55s): 떨리는 사각파 + 배음
-    growl_f = vibrato(72, 0.62, rate=7.0, depth=0.10)
-    growl = saw(growl_f, 0.62, harmonics=11)
-    growl = lowpass(growl, 900)
-    growl *= adsr_env(0.62, a=0.06, d=0.10, s=0.65, r=0.32)
-    place(out, norm(growl, 0.42), 0.02)
+    # 4) 불티가 튄다
+    crackle = np.zeros(n_of(1.25))
+    for at in RNG.uniform(0.16, 1.15, 54):
+        b = click_burst(0.01, tone=RNG.uniform(1700, 5800), tau=0.0024)
+        place(crackle, b * RNG.uniform(0.2, 1.0), at)
+    place(out, norm(highpass(crackle, 1100), 0.30), 0.0)
 
-    # 3) 불티 튀는 소리 (0.02 ~ 0.9s)
-    crackle = np.zeros(n_of(0.95))
-    for at in RNG.uniform(0.02, 0.86, 46):
-        b = click_burst(0.01, tone=RNG.uniform(1600, 5200), tau=0.0025)
-        place(crackle, b * RNG.uniform(0.25, 1.0), at)
-    crackle = highpass(crackle, 900)
-    place(out, norm(crackle, 0.30), 0.0)
+    # 5) 폭발 (0.46s)
+    boom = thump(160, 34, 0.95, tau=0.26, amp=1.0)
+    burst = lowpass(noise(0.6), 2400) * exp_env(0.6, attack=0.002, tau=0.11)
+    sizzle = highpass(noise(0.9), 3800) * exp_env(0.9, attack=0.004, tau=0.28)
+    place(out, norm(boom, 0.66), 0.46)
+    place(out, norm(burst, 0.54), 0.46)
+    place(out, norm(sizzle, 0.20), 0.48)
 
-    # 4) 폭발 (0.30s): 서브 붐 + 잡음 파열
-    boom = thump(150, 38, 0.85, tau=0.22, amp=1.0)
-    burst = lowpass(noise(0.55), 2600) * exp_env(0.55, attack=0.002, tau=0.10)
-    sizzle = highpass(noise(0.75), 4200) * exp_env(0.75, attack=0.004, tau=0.20)
-    place(out, norm(boom, 0.62), 0.30)
-    place(out, norm(burst, 0.55), 0.30)
-    place(out, norm(sizzle, 0.22), 0.31)
-
-    out = reverb(out, tail=0.1)
-    return out
+    return reverb(out, tail=0.14)
 
 
-def s_shadow():
-    """#2 어둠의 방랑자 — 기척, 하강하는 그림자, 생명을 빨아들이는 소리."""
-    dur = 1.5
+def s_spell2():
+    """#2 어둠의 방랑자 — 그림자가 스며들어 생명을 빨아간다."""
+    dur = 1.55
     out = silence(dur)
 
-    # 1) 반대로 커지는 숨소리 (0 ~ 0.45s)
-    swell = lowpass(noise(0.50), 1400)
-    tt = np.arange(len(swell)) / SR
-    swell *= (tt / 0.50) ** 2
-    place(out, norm(swell, 0.40), 0.0)
+    # 1) 반대로 커지는 어둠
+    swell = lowpass(noise(0.6), 1200)
+    stt = np.arange(len(swell)) / SR
+    swell *= (stt / 0.6) ** 2.4
+    place(out, norm(swell, 0.34), 0.0)
 
-    # 2) 하강하는 유령 음 (0.05 ~ 1.0s)
-    ghost_f = vibrato(sweep(520, 110, 0.95, curve=1.4), 0.95, rate=4.2, depth=0.05)
-    ghost = sine(ghost_f, 0.95) + 0.35 * sine(ghost_f * 1.5, 0.95)
-    ghost *= adsr_env(0.95, a=0.08, d=0.15, s=0.5, r=0.45)
-    place(out, norm(ghost, 0.40), 0.05)
+    # 2) 하강하는 유령 음 두 겹
+    for i, (f0, f1, at, amp) in enumerate(((600, 96, 0.04, 0.34), (880, 150, 0.16, 0.22))):
+        gf = vibrato(sweep(f0, f1, 1.0, curve=1.5), 1.0, rate=3.6 + i, depth=0.06)
+        gh = sine(gf, 1.0) + 0.32 * sine(gf * 1.5, 1.0) + 0.18 * triangle(gf * 0.5, 1.0)
+        gh *= adsr_env(1.0, a=0.10, d=0.2, s=0.45, r=0.5)
+        place(out, norm(lowpass(gh, 3200), amp), at)
 
-    # 3) 어둠의 덩어리 (0.30s): 낮게 깔리는 진동
-    void = sine(sweep(70, 42, 0.9), 0.9) * exp_env(0.9, attack=0.05, tau=0.38)
-    void += 0.4 * sine(63, 0.9) * exp_env(0.9, attack=0.06, tau=0.30)
-    void = lowpass(void, 320)
-    place(out, norm(void, 0.55), 0.30)
+    # 3) 바닥을 누르는 어둠
+    void = sine(sweep(64, 36, 1.05), 1.05) * exp_env(1.05, attack=0.12, tau=0.5)
+    void = void + 0.35 * sine(48, 1.05) * exp_env(1.05, attack=0.2, tau=0.42)
+    place(out, norm(lowpass(void, 240), 0.52), 0.22)
 
-    # 4) 빨아들이는 소리 (0.45 ~ 1.2s): 위로 빨려가는 고음
-    suck_f = sweep(320, 1500, 0.7, curve=0.7)
-    suck = sine(suck_f, 0.7) * adsr_env(0.7, a=0.10, d=0.1, s=0.7, r=0.25)
-    suck += 0.5 * highpass(noise(0.7), 2200) * adsr_env(0.7, a=0.20, d=0.1, s=0.5, r=0.3)
-    place(out, norm(suck, 0.28), 0.45)
+    # 4) 빨아들이는 소리 (0.50 ~ 1.25s)
+    suck_f = sweep(180, 2200, 0.75, curve=0.55)
+    suck = sine(suck_f, 0.75) * adsr_env(0.75, a=0.14, d=0.1, s=0.8, r=0.2)
+    suck = suck + 0.55 * bandpass(noise(0.75), 1600, 5200) * adsr_env(0.75, a=0.28, d=0.1, s=0.6, r=0.25)
+    place(out, norm(suck, 0.30), 0.50)
 
     # 5) 속삭임
-    whisper = bandpass(noise(1.0), 700, 2600)
+    whisper = bandpass(noise(1.1), 600, 2800)
     wtt = np.arange(len(whisper)) / SR
-    whisper *= (0.5 + 0.5 * np.sin(TWO_PI * 9.0 * wtt)) * np.exp(-wtt / 0.5)
-    place(out, norm(whisper, 0.18), 0.20)
+    whisper *= (0.4 + 0.6 * np.sin(TWO_PI * 7.5 * wtt)) * np.exp(-wtt / 0.6)
+    place(out, norm(whisper, 0.16), 0.24)
 
-    out = reverb(out, tail=0.18)
-    return out
+    return reverb(out, tail=0.22)
 
 
-def s_heal():
-    """#3 기분 좋은 바람 / #8 마법 물약 — 반짝이는 종소리와 바람."""
-    dur = 1.30
+def s_spell3():
+    """#3 기분 좋은 바람 — 산들바람이 감돌고 종소리가 올라간다."""
+    dur = 1.40
     out = silence(dur)
 
-    # 1) 산들바람
-    wind = bandpass(noise(0.9), 900, 4800)
-    wtt = np.arange(len(wind)) / SR
-    wind *= np.clip(wtt / 0.35, 0, 1) * np.exp(-wtt / 0.42)
-    place(out, norm(wind, 0.16), 0.0)
+    # 1) 두 번 부는 바람 (0 ~ 0.95s)
+    wind = noise(0.95)
+    wind = time_varying(
+        wind,
+        lambda f, t: (
+            1.0 / np.sqrt(1.0 + (f / (2600 + 1800 * math.sin(t * 5.0))) ** 2)
+            * 1.0 / np.sqrt(1.0 + (700 / np.maximum(f, 1)) ** 2)
+            * (0.30 + 0.70 * abs(math.sin(t * 4.2)))
+        ),
+    )
+    place(out, norm(wind, 0.22), 0.0)
 
-    # 2) 올라가는 종소리 4개 (C6 E6 G6 C7)
-    for i, f in enumerate((1046.5, 1318.5, 1568.0, 2093.0)):
-        place(out, bell(f, 0.85, tau=0.30, amp=0.30), 0.02 + i * 0.11)
+    # 2) 올라가는 오음계 종소리 (C5 E5 G5 A5 C6)
+    for i, f in enumerate((523.25, 659.25, 783.99, 880.0, 1046.5)):
+        place(out, bell(f, 0.7, tau=0.26, amp=0.30 - i * 0.02), 0.02 + i * 0.10)
 
-    # 3) 반짝임 (0.2 ~ 1.1s): 아주 높은 유리알
-    for _ in range(14):
-        f = RNG.uniform(2600, 6200)
-        at = RNG.uniform(0.16, 1.0)
-        place(out, bell(f, 0.28, tau=0.07, amp=RNG.uniform(0.05, 0.13)), at)
+    # 3) 반짝이는 유리알
+    for _ in range(16):
+        place(out, bell(RNG.uniform(2800, 6800), 0.26, tau=RNG.uniform(0.05, 0.10),
+                        amp=RNG.uniform(0.05, 0.12)), RNG.uniform(0.15, 1.05))
 
-    # 4) 따뜻한 패드
-    pad = triangle(392, 1.2) * 0.5 + triangle(523.25, 1.2) * 0.4
-    pad *= adsr_env(1.2, a=0.18, d=0.15, s=0.55, r=0.4)
-    place(out, norm(pad, 0.14), 0.0)
+    # 4) 부드러운 숨결 패드
+    pad = triangle(392, 1.3) * 0.5 + triangle(587.33, 1.3) * 0.35 + triangle(784, 1.3) * 0.2
+    pad *= adsr_env(1.3, a=0.22, d=0.2, s=0.5, r=0.45)
+    place(out, norm(pad, 0.13), 0.0)
 
-    out = reverb(out, tail=0.15)
-    return out
+    return reverb(out, tail=0.16)
 
 
-def s_owl():
-    """#4 부엉부엉 통신 — 부엉이 울음 + 신비한 종소리."""
-    dur = 1.35
+def s_spell4():
+    """#4 부엉부엉 통신 — 부엉이가 울고 황금 마법진이 돈다."""
+    dur = 1.50
     out = silence(dur)
 
-    # 부엉이 "부-엉" 두 번: 낮게 시작해 살짝 떨어지는 부드러운 음
-    def hoot(f0, dur_=0.30, amp=0.65):
-        f = vibrato(sweep(f0 * 1.05, f0 * 0.86, dur_, curve=1.0), dur_, rate=11.0, depth=0.02)
-        body = sine(f, dur_) + 0.30 * sine(f * 2.0, dur_) + 0.12 * triangle(f * 0.5, dur_)
-        body *= adsr_env(dur_, a=0.055, d=0.08, s=0.66, r=0.12)
-        body = lowpass(body, 2200)
-        return norm(body, amp)
+    def hoot(f0, dur_=0.26, amp=0.6):
+        f = vibrato(sweep(f0 * 1.06, f0 * 0.82, dur_, curve=1.0), dur_, rate=10.0, depth=0.025)
+        body = sine(f, dur_) + 0.30 * sine(f * 2.0, dur_) + 0.14 * triangle(f * 0.5, dur_)
+        body *= adsr_env(dur_, a=0.05, d=0.07, s=0.68, r=0.10)
+        return norm(lowpass(body, 2400), amp)
 
-    place(out, hoot(392, 0.26, 0.62), 0.03)
-    place(out, hoot(330, 0.34, 0.58), 0.31)
+    # 세 번 우는 부엉이
+    place(out, hoot(415, 0.24, 0.56), 0.02)
+    place(out, hoot(349, 0.30, 0.52), 0.30)
+    place(out, hoot(466, 0.22, 0.44), 0.66)
 
-    # 날갯짓 같은 바람
-    flap = bandpass(noise(0.55), 500, 2200)
+    # 날갯짓
+    flap = bandpass(noise(0.6), 420, 2100)
     ftt = np.arange(len(flap)) / SR
-    flap *= (0.5 + 0.5 * np.sin(TWO_PI * 12.0 * ftt)) * np.exp(-ftt / 0.22)
-    place(out, norm(flap, 0.16), 0.28)
+    flap *= (0.5 + 0.5 * np.sin(TWO_PI * 11.0 * ftt)) * np.exp(-ftt / 0.24)
+    place(out, norm(flap, 0.15), 0.26)
 
-    # 신비한 룬 종소리 (0.5 ~ 1.2s)
-    for i, f in enumerate((880.0, 1174.7, 1568.0, 1760.0, 2349.3)):
-        place(out, bell(f, 0.6, tau=0.22, amp=0.20 - i * 0.02), 0.50 + i * 0.055)
+    # 마법진이 돌아가는 화음 (완전5도 겹)
+    circle = silence(0.9)
+    for f, a in ((587.33, 0.22), (880.0, 0.18), (1174.7, 0.14), (1760.0, 0.10)):
+        place(circle, bell(f, 0.9, tau=0.4, amp=a), 0.0)
+    ctt = np.arange(len(circle)) / SR
+    circle *= 0.75 + 0.25 * np.sin(TWO_PI * 4.0 * ctt)
+    place(out, circle, 0.42)
 
-    # 반짝임
-    for _ in range(9):
-        place(out, bell(RNG.uniform(3000, 7000), 0.3, tau=0.10, amp=RNG.uniform(0.04, 0.09)), RNG.uniform(0.6, 1.15))
+    # 룬 반짝임
+    for _ in range(12):
+        place(out, bell(RNG.uniform(3000, 7200), 0.28, tau=0.08, amp=RNG.uniform(0.04, 0.10)),
+              RNG.uniform(0.5, 1.3))
 
-    out = reverb(out, tail=0.2)
-    return out
+    return reverb(out, tail=0.2)
 
 
-def s_thunder():
-    """#5 번개 폭풍 — 찢는 파열음 + 굴러가는 천둥."""
-    dur = 1.5
+def s_spell5():
+    """#5 번개 폭풍 — 찢는 번갯불과 굴러가는 천둥."""
+    dur = 1.50
     out = silence(dur)
 
-    # 1) 번갯불 파열 (0.02s)
-    crack = highpass(noise(0.09), 1400) * exp_env(0.09, attack=0.0006, tau=0.012)
-    place(out, norm(crack, 0.80), 0.02)
+    # 1) 번갯불 파열
+    crack = highpass(noise(0.10), 1200) * exp_env(0.10, attack=0.0005, tau=0.013)
+    place(out, norm(crack, 0.85), 0.01)
+    for at in (0.10, 0.19):
+        place(out, norm(highpass(noise(0.06), 1800) * exp_env(0.06, attack=0.0006, tau=0.009), 0.45), at)
 
     # 2) 터지는 소리
-    bang = lowpass(noise(0.30), 5000) * exp_env(0.30, attack=0.001, tau=0.055)
-    place(out, norm(bang, 0.60), 0.02)
+    bang = lowpass(noise(0.32), 5200) * exp_env(0.32, attack=0.001, tau=0.06)
+    place(out, norm(bang, 0.62), 0.01)
 
-    # 3) 굴러가는 천둥 (0.08 ~ 1.5s): 낮은 잡음이 울렁이며 사라진다
-    rumble = lowpass(noise(1.45), 150, order=3)
+    # 3) 굴러가는 천둥
+    rumble = lowpass(noise(1.45), 140, order=3)
     rtt = np.arange(len(rumble)) / SR
-    # 규칙적인 떨림 대신, 부드럽게 흔들리는 잡음으로 굴러가게 한다
-    wave_m = smooth_noise(len(rumble), 0.09)
-    wave_m = (wave_m - wave_m.min()) / (wave_m.max() - wave_m.min() + 1e-9)
-    roll = 0.55 + 0.45 * wave_m
-    roll *= 1.0 + 0.25 * smooth_noise(len(rumble), 0.30) * 4.0
-    roll = np.clip(roll, 0.15, 1.4)
-    rumble *= roll * np.exp(-rtt / 0.55)
-    place(out, norm(rumble, 0.72), 0.07)
+    wm = smooth_noise(len(rumble), 0.08)
+    wm = (wm - wm.min()) / (wm.max() - wm.min() + 1e-9)
+    rumble *= (0.5 + 0.5 * wm) * np.exp(-rtt / 0.6)
+    place(out, norm(rumble, 0.78), 0.05)
 
-    # 4) 낮은 울림
-    place(out, norm(thump(90, 30, 0.9, tau=0.35), 0.42), 0.05)
+    place(out, norm(thump(96, 28, 1.0, tau=0.4), 0.46), 0.03)
 
-    # 5) 지직거리는 잔불
-    zap = np.zeros(n_of(0.8))
-    for at in RNG.uniform(0.05, 0.7, 22):
-        place(zap, click_burst(0.008, tone=RNG.uniform(2500, 7000), tau=0.0018) * RNG.uniform(0.2, 0.9), at)
-    place(out, norm(highpass(zap, 1800), 0.22), 0.0)
+    # 4) 지직거리는 잔불
+    zap = np.zeros(n_of(0.9))
+    for at in RNG.uniform(0.04, 0.8, 30):
+        place(zap, click_burst(0.008, tone=RNG.uniform(2400, 7600), tau=0.0016) * RNG.uniform(0.2, 0.9), at)
+    place(out, norm(highpass(zap, 1900), 0.24), 0.0)
 
-    out = reverb(out, tail=0.25)
-    return out
+    return reverb(out, tail=0.26)
 
 
-def s_blizzard():
+def s_spell6():
     """#6 눈보라 폭풍 — 휘몰아치는 바람과 얼음 결정."""
-    dur = 1.5
+    dur = 1.55
     out = silence(dur)
 
-    # 1) 휘몰아치는 바람: 시간에 따라 대역이 오르내린다
+    # 1) 휘몰아치는 바람 (대역이 오르내린다)
     wind = noise(dur)
     gust = time_varying(
         wind,
         lambda f, t: (
-            1.0 / np.sqrt(1.0 + (f / (900 + 2600 * abs(math.sin(t * 2.1)))) ** 2)
-            * 1.0 / np.sqrt(1.0 + (300 / np.maximum(f, 1)) ** 2)
-            * (0.45 + 0.55 * abs(math.sin(t * 3.3 + 0.7)))
+            1.0 / np.sqrt(1.0 + (f / (800 + 3000 * abs(math.sin(t * 1.9)))) ** 2)
+            * 1.0 / np.sqrt(1.0 + (260 / np.maximum(f, 1)) ** 2)
+            * (0.40 + 0.60 * abs(math.sin(t * 3.6 + 0.5)))
         ),
     )
-    gust *= adsr_env(dur, a=0.12, d=0.35, s=0.6, r=0.5)
-    place(out, norm(gust, 0.55), 0.0)
+    gust *= adsr_env(dur, a=0.10, d=0.35, s=0.6, r=0.55)
+    place(out, norm(gust, 0.58), 0.0)
 
-    # 2) 얼음 결정이 부딪히는 소리
-    for _ in range(22):
-        f = RNG.uniform(2400, 7600)
-        at = RNG.uniform(0.05, 1.25)
-        place(out, bell(f, 0.22, tau=RNG.uniform(0.03, 0.09), amp=RNG.uniform(0.05, 0.14),
-                        partials=((1.0, 1.0), (2.4, 0.3), (3.7, 0.14))), at)
+    # 2) 얼음 결정이 부딪힌다
+    for _ in range(28):
+        place(out, bell(RNG.uniform(2600, 8000), 0.20, tau=RNG.uniform(0.03, 0.09),
+                        amp=RNG.uniform(0.045, 0.14),
+                        partials=((1.0, 1.0), (2.4, 0.3), (3.7, 0.12))),
+              RNG.uniform(0.04, 1.35))
 
-    # 3) 차가운 고음의 바람 (얇게)
-    chill = highpass(noise(1.0), 5000) * exp_env(1.0, attack=0.2, tau=0.45)
-    place(out, norm(chill, 0.12), 0.15)
+    # 3) 차가운 휘파람 (0.30 ~ 1.10s)
+    whistle = sine(sweep(2400, 1500, 0.8, curve=1.4), 0.8) * adsr_env(0.8, a=0.25, d=0.1, s=0.6, r=0.35)
+    whistle = whistle + 0.35 * highpass(noise(0.8), 6000) * adsr_env(0.8, a=0.3, d=0.1, s=0.4, r=0.35)
+    place(out, norm(whistle, 0.10), 0.30)
 
-    # 4) 낮게 깔리는 얼음 울림
-    place(out, norm(thump(120, 55, 0.8, tau=0.3), 0.28), 0.10)
+    # 4) 얼음이 갈라지고 낮게 울린다
+    place(out, norm(thump(130, 50, 0.85, tau=0.32), 0.30), 0.08)
+    for at in (0.34, 0.52, 0.74):
+        place(out, norm(highpass(noise(0.07), 2500) * exp_env(0.07, attack=0.001, tau=0.012), 0.22), at)
 
-    out = reverb(out, tail=0.2)
-    return out
+    return reverb(out, tail=0.22)
+
+
+def s_spell7():
+    """#7 불덩이 작렬 — 불덩이가 날아가 크게 터진다."""
+    dur = 1.55
+    out = silence(dur)
+
+    # 1) 손에서 이글거리며 뭉친다 (0 ~ 0.22s)
+    charge = bandpass(noise(0.22), 700, 4200)
+    ctt = np.arange(len(charge)) / SR
+    charge *= (ctt / 0.22) ** 2
+    place(out, norm(charge, 0.24), 0.0)
+
+    # 2) 날아가는 소리 (0.18 ~ 0.64s): 올라갔다 꺾이는 휘슬 + 대역 노이즈
+    whoosh = noise(0.46)
+    whoosh = time_varying(
+        whoosh,
+        lambda f, t: (
+            1.0 / np.sqrt(1.0 + (f / (900 + 4200 * (t / 0.46))) ** 2)
+            * 1.0 / np.sqrt(1.0 + (350 / np.maximum(f, 1)) ** 2)
+            * math.sin(min(1.0, t / 0.46) * math.pi) ** 0.6
+        ),
+    )
+    place(out, norm(whoosh, 0.50), 0.18)
+    jet = sine(vibrato(sweep(220, 780, 0.42, curve=0.7), 0.42, rate=12, depth=0.03), 0.42)
+    jet *= adsr_env(0.42, a=0.02, d=0.1, s=0.7, r=0.25)
+    place(out, norm(jet, 0.16), 0.18)
+
+    # 3) 대폭발 (0.62s)
+    boom = thump(190, 30, 1.0, tau=0.30, amp=1.0)
+    blast = lowpass(noise(0.75), 3200) * exp_env(0.75, attack=0.001, tau=0.13)
+    sub = sine(sweep(70, 32, 0.9), 0.9) * exp_env(0.9, attack=0.003, tau=0.30)
+    place(out, norm(boom, 0.70), 0.62)
+    place(out, norm(blast, 0.60), 0.62)
+    place(out, norm(sub, 0.42), 0.62)
+
+    # 4) 튀는 파편과 잔불
+    debris = np.zeros(n_of(1.15))
+    for at in RNG.uniform(0.64, 1.15, 40):
+        place(debris, click_burst(0.012, tone=RNG.uniform(1200, 5200), tau=0.0028) * RNG.uniform(0.3, 1.0), at)
+    place(out, norm(highpass(debris, 800), 0.30), 0.0)
+    place(out, norm(highpass(noise(0.8), 4200) * exp_env(0.8, attack=0.01, tau=0.3), 0.16), 0.66)
+
+    return reverb(out, tail=0.16)
+
+
+def s_spell8():
+    """#8 마법 물약 — 보글보글 끓어오르고 하트가 톡톡."""
+    dur = 1.45
+    out = silence(dur)
+
+    # 1) 병 속이 끓는다: 짧게 올라가는 방울 소리
+    for _ in range(34):
+        at = RNG.uniform(0.0, 0.95)
+        f0 = RNG.uniform(260, 700)
+        d = RNG.uniform(0.05, 0.11)
+        bubble = sine(sweep(f0, f0 * RNG.uniform(1.7, 2.6), d, curve=0.6), d)
+        bubble *= exp_env(d, attack=0.004, tau=d * 0.55)
+        place(out, norm(bubble, RNG.uniform(0.06, 0.16)), at)
+
+    # 2) 액체가 출렁이는 소리
+    slosh = bandpass(noise(0.9), 400, 2400)
+    stt = np.arange(len(slosh)) / SR
+    slosh *= (0.4 + 0.6 * abs(np.sin(TWO_PI * 2.6 * stt))) * np.exp(-stt / 0.55)
+    place(out, norm(slosh, 0.14), 0.0)
+
+    # 3) 마개가 톡 (0.55s)
+    pop = sine(sweep(900, 260, 0.09, curve=0.5), 0.09) * exp_env(0.09, attack=0.001, tau=0.03)
+    place(out, norm(pop, 0.30), 0.55)
+    place(out, norm(click_burst(0.012, tone=1600, tau=0.003), 0.20), 0.552)
+
+    # 4) 하트가 톡톡 튀는 소리 (0.60 ~ 1.20s)
+    for i, f in enumerate((1318.5, 1568.0, 1760.0, 2093.0, 2349.3)):
+        place(out, bell(f, 0.45, tau=0.16, amp=0.16 - i * 0.015), 0.60 + i * 0.075)
+
+    # 5) 반짝이는 마무리
+    for _ in range(14):
+        place(out, bell(RNG.uniform(3000, 7200), 0.24, tau=0.06, amp=RNG.uniform(0.04, 0.10)),
+              RNG.uniform(0.6, 1.25))
+
+    return reverb(out, tail=0.14)
 
 
 def s_fail():
@@ -497,7 +597,7 @@ def s_fail():
     # 1) 내려앉는 "뿌우" 소리
     f = vibrato(sweep(420, 120, 0.45, curve=1.2), 0.45, rate=9.0, depth=0.05)
     wah = triangle(f, 0.45, harmonics=5) * adsr_env(0.45, a=0.01, d=0.08, s=0.7, r=0.25)
-    wah += 0.35 * lowpass(square(f * 0.5, 0.45, harmonics=4), 900) * adsr_env(0.45, a=0.02, d=0.1, s=0.5, r=0.3)
+    wah = wah + 0.35 * lowpass(square(f * 0.5, 0.45, harmonics=4), 900) * adsr_env(0.45, a=0.02, d=0.1, s=0.5, r=0.3)
     place(out, norm(wah, 0.30), 0.0)
 
     # 2) 연기 나오는 소리 (사라지는 잡음)
@@ -509,8 +609,7 @@ def s_fail():
     for _ in range(5):
         place(out, click_burst(0.008, tone=RNG.uniform(1800, 3600), tau=0.0022) * 0.35, RNG.uniform(0.34, 0.5))
 
-    out = reverb(out, tail=0.06)
-    return out
+    return reverb(out, tail=0.06)
 
 
 def s_dice():
@@ -527,8 +626,7 @@ def s_dice():
     # 굴러가는 잔잔한 잡음
     roll = bandpass(noise(0.6), 800, 4000) * exp_env(0.6, attack=0.04, tau=0.25)
     place(out, norm(roll, 0.10), 0.0)
-    out = reverb(out, tail=0.04)
-    return out
+    return reverb(out, tail=0.04)
 
 
 def s_victory():
@@ -558,8 +656,7 @@ def s_victory():
     for i, f in enumerate((1568.0, 2093.0, 2637.0, 3136.0)):
         place(out, bell(f, 0.55, tau=0.22, amp=0.13), 0.95 + i * 0.06)
 
-    out = reverb(out, tail=0.25)
-    return out
+    return reverb(out, tail=0.25)
 
 
 def s_click():
@@ -580,17 +677,18 @@ def s_start():
         place(out, bell(f, 0.5, tau=0.22, amp=0.35), i * 0.085)
     shimmer = highpass(noise(0.5), 5000) * exp_env(0.5, attack=0.05, tau=0.18)
     place(out, norm(shimmer, 0.08), 0.15)
-    out = reverb(out, tail=0.1)
-    return out
+    return reverb(out, tail=0.1)
 
 
 SOUNDS = {
-    "fire": s_fire,
-    "shadow": s_shadow,
-    "heal": s_heal,
-    "owl": s_owl,
-    "thunder": s_thunder,
-    "blizzard": s_blizzard,
+    "spell1": s_spell1,
+    "spell2": s_spell2,
+    "spell3": s_spell3,
+    "spell4": s_spell4,
+    "spell5": s_spell5,
+    "spell6": s_spell6,
+    "spell7": s_spell7,
+    "spell8": s_spell8,
     "fail": s_fail,
     "dice": s_dice,
     "victory": s_victory,

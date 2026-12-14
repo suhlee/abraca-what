@@ -206,26 +206,73 @@
   clean(T.effectText(mev), 'effect miss');
   clean(T.stageResult(mev), 'stageResult miss');
   ok(T.dieHTML(2, false).indexOf('class="die"') >= 0, 'die: 렌더');
+  ok(T.dieHTML(2, false).indexOf('data-face="2"') >= 0, 'die: 3D 큐브가 나온 눈을 보여 준다');
+  eq(count(T.dieHTML(2, false), 'class="cface'), 6, 'die: 육면체 여섯 면');
+  ok(T.dieHTML(2, true).indexOf('data-roll="1"') >= 0, 'die: 굴러가는 중 표시');
 
-  /* ---- 16. 효과음: 파일 11개가 <audio>로 걸려 있고 주문마다 다른 소리 ---- */
+  /* ---- 3D 탁자: 상대 패·마법진·내 패가 입체로 그려진다 ---- */
+  var t3 = Abraca.createGame({ names: ['아빠', '승민'], rnd: mulberry32(71) });
+  Abraca.beginTurn(t3);
+  A.setState(t3);
+  var h3 = A.render();
+  has(h3, 'class="tabletop"', '3d: 탁자(원근) 틀');
+  has(h3, 'class="seat foe-seat"', '3d: 상대 자리');
+  has(h3, 'class="seat my-seat"', '3d: 내 자리');
+  has(h3, 'class="surface"', '3d: 기울인 마법진 판');
+  ok(count(h3, 'class="rack"') >= 2, '3d: 양쪽 받침대');
+  ok(count(h3, 'class="stone3d') >= 10, '3d: 입체 마법석 (' + count(h3, 'class="stone3d') + '개)');
+  eq(count(section(h3, 'foe'), 's-top'), 5, '3d: 상대 돌 5개에 윗면');
+  eq(count(section(h3, 'foe'), 's-side'), 5, '3d: 상대 돌 5개에 옆면');
+  eq(count(section(h3, 'foe'), 's-shadow'), 5, '3d: 상대 돌 5개에 그림자');
+  eq(count(section(h3, 'mepanel'), 's-top'), 5, '3d: 내 돌 5개에 윗면');
+  eq(count(section(h3, 'mepanel'), 's-shadow'), 5, '3d: 내 돌 5개에 그림자');
+  has(h3, 'class="recess"', '3d: 파인 홈');
+  has(h3, 'class="carve"', '3d: 홈에 새긴 숫자');
+  eq(count(h3, 'class="pod'), 4, '3d: 비밀 돌 4개 자리');
+  has(h3, 'class="die tdie"', '3d: 탁자 위 주사위');
+  eq(count(h3, 'class="cface'), 6, '3d: 주사위 육면체');
+
+  // 4번 성공 → 비밀 돌이 뒤집혀 숫자가 보인다
+  var pk = Abraca.createGame({ names: ['아빠', '승민'], rnd: mulberry32(72) });
+  Abraca.beginTurn(pk);
+  for (var z2 = 0; z2 < pk.hand[0].length; z2++) pk.hand[0][z2] = { id: '4-' + z2, n: 4, owner: null };
+  var pkEv = Abraca.cast(pk, 4);
+  A.setState(pk);
+  A.paint();
+  A._t.react(pkEv);
+  var hp2 = A.render();
+  has(hp2, 'flip reveal', '3d: 엿본 비밀 돌이 뒤집혀 보인다');
+  has(hp2, 'data-n="' + pkEv.secret + '"', '3d: 비밀 돌 숫자 ' + pkEv.secret);
+  clean(hp2, 'peek');
+
+  /* ---- 16. 효과음: 주문 8개가 저마다 다른 파일 + 기본 소리 ---- */
   var files = A.audio.files();
-  var NAMES = ['fire', 'shadow', 'heal', 'owl', 'thunder', 'blizzard', 'fail', 'dice', 'victory', 'click', 'start'];
+  var NAMES = ['spell1', 'spell2', 'spell3', 'spell4', 'spell5', 'spell6', 'spell7', 'spell8',
+    'fail', 'dice', 'victory', 'click', 'start'];
   for (var q1 = 0; q1 < NAMES.length; q1++) {
     var nm = NAMES[q1];
     ok(!!files[nm], 'sound: ' + nm + ' <audio> 있음');
     ok((files[nm] && files[nm].src || '').indexOf('sounds/' + nm + '.mp3') >= 0,
       'sound: ' + nm + ' 경로 (' + (files[nm] && files[nm].src) + ')');
   }
-  ok(A.audio.play('fire') === true, 'sound: fire 재생')
+  eq(Object.keys(files).length, 13, 'sound: <audio> 13개(주문 8 + fail·dice·victory·click·start)');
+  ok(A.audio.play('spell1') === true, 'sound: spell1 재생')
   ok(A.audio.play('없는소리') === false, 'sound: 없는 파일은 false');
-  ok(window.__played[window.__played.length - 1] === 'fire.mp3', 'sound: 실제로 fire.mp3 재생');
+  ok(window.__played[window.__played.length - 1] === 'spell1.mp3', 'sound: 실제로 spell1.mp3 재생');
 
-  var SPELL_SOUND_WANT = { 1: 'fire', 2: 'shadow', 3: 'heal', 4: 'owl', 5: 'thunder', 6: 'blizzard', 7: 'fire', 8: 'heal' };
+  var SPELL_SOUND_WANT = { 1: 'spell1', 2: 'spell2', 3: 'spell3', 4: 'spell4', 5: 'spell5', 6: 'spell6', 7: 'spell7', 8: 'spell8' };
   for (var q2 = 1; q2 <= 8; q2++) {
     window.__played.length = 0;
     A._t.spellSfx(q2);
     ok(window.__played.indexOf(SPELL_SOUND_WANT[q2] + '.mp3') >= 0,
       'sound: ' + q2 + '번 주문 → ' + SPELL_SOUND_WANT[q2] + '.mp3 (재생: ' + window.__played.join(',') + ')');
+  }
+  // #1/#7, #3/#8 처럼 파일을 돌려 쓰는 주문이 하나도 없어야 한다
+  var used = {};
+  for (var q5 = 1; q5 <= 8; q5++) {
+    var key = SPELL_SOUND_WANT[q5];
+    ok(!used[key], 'sound: ' + key + ' 를 두 주문이 같이 쓰지 않는다');
+    used[key] = 1;
   }
   A.options.sound = false;
   window.__played.length = 0;
@@ -245,6 +292,15 @@
     ok(st.count > 8, 'vfx: ' + q3 + '번 파티클 수 ' + st.count);
     ok((st.kinds[WANT[q3]] || 0) > 0, 'vfx: ' + q3 + '번 ' + WANT[q3] + ' 있음 (' + JSON.stringify(st.kinds) + ')');
     ok(st.kinds.flash > 0 || st.kinds.ring > 0, 'vfx: ' + q3 + '번 번쩍임/고리');
+    ok(st.bg > 0, 'vfx: ' + q3 + '번 화면 전체를 덮는 배경 연출(' + st.bg + ')');
+  }
+  // 화면 전체를 쓰는 연출이 주문마다 있는가
+  var FULL = { 1: 'heatwave', 2: 'voidfield', 3: 'sweepribbon', 4: 'circle', 5: 'bolt', 6: 'frostborder', 7: 'proj', 8: 'bubble' };
+  for (var q6 = 1; q6 <= 8; q6++) {
+    V.clear();
+    V.cast(q6, { from: A2, to: B2 });
+    var sk = V.stats().kinds;
+    ok((sk[FULL[q6]] || 0) > 0, 'vfx: ' + q6 + '번 화면 전체 연출 ' + FULL[q6] + ' (' + JSON.stringify(sk) + ')');
   }
   V.clear();
   V.cast('fail', { from: A2, to: B2 });

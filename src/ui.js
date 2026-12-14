@@ -15,6 +15,11 @@
   var lastLine = '';
   var waver = null;
   var roundSfxRound = -1;
+  var roundFlipRound = -1;
+  var flipMine = false;      // 판이 끝날 때 내 돌이 3D로 한 바퀴 돈다
+  var peekFace = null;       // 4번으로 엿본 비밀 돌의 숫자
+  var tableDie = null;       // 탁자 위 주사위가 보여 주는 눈
+  var tableRoll = false;     // 탁자 위 주사위가 데굴데굴
 
   var opts = {
     mode: '2p',
@@ -49,22 +54,25 @@
   // 아이폰 화면에는 AudioContext가 없다. 소리는 <audio>로 재생되는 mp3 파일로 낸다.
   // 파일이 없거나 재생이 막히면 예전처럼 오실레이터 소리로 대신한다(되는 기기에서만).
   var SFX_FILES = {
-    fire: 'sounds/fire.mp3',
-    shadow: 'sounds/shadow.mp3',
-    heal: 'sounds/heal.mp3',
-    owl: 'sounds/owl.mp3',
-    thunder: 'sounds/thunder.mp3',
-    blizzard: 'sounds/blizzard.mp3',
+    spell1: 'sounds/spell1.mp3',
+    spell2: 'sounds/spell2.mp3',
+    spell3: 'sounds/spell3.mp3',
+    spell4: 'sounds/spell4.mp3',
+    spell5: 'sounds/spell5.mp3',
+    spell6: 'sounds/spell6.mp3',
+    spell7: 'sounds/spell7.mp3',
+    spell8: 'sounds/spell8.mp3',
     fail: 'sounds/fail.mp3',
     dice: 'sounds/dice.mp3',
     victory: 'sounds/victory.mp3',
     click: 'sounds/click.mp3',
     start: 'sounds/start.mp3'
   };
-  var SPELL_SOUND = { 1: 'fire', 2: 'shadow', 3: 'heal', 4: 'owl', 5: 'thunder', 6: 'blizzard', 7: 'fire', 8: 'heal' };
+  // 주문 8가지가 저마다 다른 소리를 낸다(#1/#7, #3/#8 도 서로 다른 파일)
+  var SPELL_SOUND = { 1: 'spell1', 2: 'spell2', 3: 'spell3', 4: 'spell4', 5: 'spell5', 6: 'spell6', 7: 'spell7', 8: 'spell8' };
   var KIND_SOUND = {
     tap: 'click', pick: 'click', slot: 'click', go: 'click',
-    die: 'dice', bad: 'fail', win: 'victory', start: 'start', heal: 'heal'
+    die: 'dice', bad: 'fail', win: 'victory', start: 'start'
   };
 
   var pool = null;
@@ -158,13 +166,22 @@
     } catch (e) {}
   }
 
-  // 파일을 못 쓰는 곳에서만 쓰는 대체음
+  // 파일을 못 쓰는 곳에서만 쓰는 대체음 (주문 소리는 성격이 같은 계열로 대신한다)
+  var FALLBACK_KIND = {
+    spell1: 'fire', spell2: 'shadow', spell3: 'wind', spell4: 'owl',
+    spell5: 'thunder', spell6: 'frost', spell7: 'blast', spell8: 'potion'
+  };
   function toneFallback(kind) {
-    if (kind === 'fire' || kind === 'thunder') { tone(90, 0.28, 'sawtooth', 0, 0.06); tone(180, 0.16, 'square', 0.02, 0.05); }
+    kind = FALLBACK_KIND[kind] || kind;
+    if (kind === 'fire') { tone(90, 0.28, 'sawtooth', 0, 0.06); tone(180, 0.16, 'square', 0.02, 0.05); }
+    else if (kind === 'blast') { tone(120, 0.2, 'square', 0, 0.06); tone(60, 0.34, 'sawtooth', 0.06, 0.06); }
     else if (kind === 'shadow') { tone(320, 0.3, 'sine', 0, 0.05); tone(160, 0.3, 'sine', 0.12, 0.05); }
-    else if (kind === 'heal' || kind === 'start') { tone(659, 0.1, 'sine', 0, 0.06); tone(880, 0.16, 'sine', 0.08, 0.06); }
+    else if (kind === 'wind') { tone(880, 0.14, 'sine', 0, 0.05); tone(1174, 0.18, 'sine', 0.1, 0.05); }
+    else if (kind === 'potion') { tone(520, 0.06, 'sine', 0, 0.05); tone(780, 0.06, 'sine', 0.07, 0.05); tone(1046, 0.12, 'sine', 0.14, 0.05); }
+    else if (kind === 'start') { tone(659, 0.1, 'sine', 0, 0.06); tone(880, 0.16, 'sine', 0.08, 0.06); }
     else if (kind === 'owl') { tone(392, 0.2, 'sine', 0, 0.06); tone(330, 0.24, 'sine', 0.26, 0.05); }
-    else if (kind === 'blizzard') { tone(1200, 0.3, 'triangle', 0, 0.03); tone(1600, 0.3, 'triangle', 0.1, 0.03); }
+    else if (kind === 'frost') { tone(1600, 0.24, 'triangle', 0, 0.03); tone(2100, 0.2, 'triangle', 0.08, 0.03); }
+    else if (kind === 'thunder') { tone(70, 0.3, 'sawtooth', 0, 0.06); tone(140, 0.2, 'square', 0.04, 0.05); }
     else if (kind === 'fail' || kind === 'bad') { tone(196, 0.16, 'sawtooth', 0, 0.05); tone(147, 0.22, 'sawtooth', 0.12, 0.05); }
     else if (kind === 'dice' || kind === 'die') { tone(180, 0.05, 'square', 0, 0.05); tone(240, 0.05, 'square', 0.08, 0.05); tone(150, 0.07, 'square', 0.16, 0.05); }
     else if (kind === 'victory' || kind === 'win') { tone(523, 0.11, 'triangle', 0, 0.08); tone(659, 0.11, 'triangle', 0.1, 0.08); tone(784, 0.11, 'triangle', 0.2, 0.08); tone(1047, 0.3, 'triangle', 0.3, 0.09); }
@@ -256,6 +273,34 @@
 
   function gem(n, cls) {
     return '<span class="gem ' + (cls || 's') + ' c' + n + '">' + n + '</span>';
+  }
+
+  // 탁자에 세워 둔 3D 마법석 (앞면 + 윗면 + 옆면 + 그림자)
+  function stone(n, cls) {
+    return '<span class="stone3d c' + n + (cls ? ' ' + cls : '') + '">'
+      + '<span class="s-top"></span><span class="s-side"></span><span class="s-shadow"></span>'
+      + gem(n, 's') + '</span>';
+  }
+
+  // 내 쪽에 등을 돌리고 선 돌 — 두툼한 장식 뚜껑이 보인다
+  function backStone(empty, cls) {
+    return '<span class="stone3d my' + (empty ? ' empty' : '') + (cls ? ' ' + cls : '') + '">'
+      + '<span class="s-top"></span><span class="s-side"></span><span class="s-shadow"></span>'
+      + '<span class="back' + (empty ? ' empty' : '') + '">' + (empty ? '·' : '✦') + '</span></span>';
+  }
+
+  // 주사위 큐브의 여섯 면 (1·2·3 눈이 두 번씩)
+  function dieFaces() {
+    var eyes = [1, 2, 3, 1, 2, 3];
+    var map = { 1: [4], 2: [0, 8], 3: [0, 4, 8] };
+    var out = '';
+    for (var f = 0; f < 6; f++) {
+      var on = map[eyes[f]];
+      var cells = '';
+      for (var i = 0; i < 9; i++) cells += '<i class="' + (on.indexOf(i) !== -1 ? 'on' : '') + '"></i>';
+      out += '<span class="cface f' + (f + 1) + '">' + cells + '</span>';
+    }
+    return out;
   }
 
   function hearts(p) {
@@ -372,8 +417,8 @@
   function foePanel(p) {
     var st = '';
     var i;
-    for (i = 0; i < S.hand[p].length; i++) st += gem(S.hand[p][i].n, 's');
-    for (i = S.hand[p].length; i < Abraca.HAND_SIZE; i++) st += '<span class="back s empty">?</span>';
+    for (i = 0; i < S.hand[p].length; i++) st += stone(S.hand[p][i].n);
+    for (i = S.hand[p].length; i < Abraca.HAND_SIZE; i++) st += backStone(true);
     var secCount = S.secretsOwned[p].length;
     var isAi = S.mode === 'ai' && p === 1;
     return '<section class="panel foe">'
@@ -382,7 +427,8 @@
       + '  <span class="badge">' + (isAi ? 'AI 상대' : '상대') + '</span></span>'
       +    hearts(p) + vpBox(p)
       + '</div>'
-      + '<div class="handwrap"><span class="eye">👀</span><div class="stones">' + st + '</div></div>'
+      + '<div class="rack"><span class="racklabel"><span class="badge">👀 ' + (isAi ? 'AI' : '상대') + ' 돌</span></span>'
+      + '<div class="stones">' + st + '</div></div>'
       + (secCount ? '<div class="secrets"><span class="sl">상대 비밀 돌</span><span class="none">🔮 ' + secCount + '개</span></div>' : '')
       + '</section>';
   }
@@ -390,8 +436,8 @@
   function mePanel(p) {
     var st = '';
     var i;
-    for (i = 0; i < S.hand[p].length; i++) st += '<span class="back">?</span>';
-    for (i = S.hand[p].length; i < Abraca.HAND_SIZE; i++) st += '<span class="back empty">·</span>';
+    for (i = 0; i < S.hand[p].length; i++) st += backStone(false, flipMine ? 'flip' : '');
+    for (i = S.hand[p].length; i < Abraca.HAND_SIZE; i++) st += backStone(true);
     var owned = S.secretsOwned[p];
     var sec = '';
     if (owned.length) {
@@ -405,7 +451,8 @@
       + '  <span class="pname"><span class="avatar">🙋</span><b>' + esc(S.names[p]) + '</b><span class="badge me">나</span></span>'
       +    hearts(p) + vpBox(p)
       + '</div>'
-      + '<div class="handwrap"><span class="eye">🙈</span><div class="stones">' + st + '</div></div>'
+      + '<div class="rack"><span class="racklabel"><span class="badge">🙈 내 돌</span></span>'
+      + '<div class="stones">' + st + '</div></div>'
       + '<div class="secrets">' + sec + '</div>'
       + '</section>';
   }
@@ -415,16 +462,41 @@
     var slots = '';
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
-      slots += '<button class="slot" data-act="slot" data-n="' + r.n + '">'
-        + gem(r.n, 's' + (lastSlot === r.n ? ' pop' : ''))
+      var pile = '';
+      var show = Math.min(r.onBoard, 3);
+      for (var k = 0; k < show; k++) {
+        pile += '<span class="stone3d c' + r.n + '">'
+          + '<span class="s-top"></span><span class="s-side"></span>'
+          + gem(r.n, 's' + (k === 0 && lastSlot === r.n ? ' pop' : '')) + '</span>';
+      }
+      slots += '<button class="slot' + (lastSlot === r.n ? ' hot' : '') + '" data-act="slot" data-n="' + r.n + '">'
+        + '<span class="recess"><span class="carve">' + r.n + '</span>'
+        + (show ? '<span class="mound">' + pile + '</span>' : '')
+        + '</span>'
         + '<span class="cinfo"><span class="cnt"><b>' + r.onBoard + '</b>/' + r.total + '</span>'
         + (r.inOpp ? '<span class="mini">👤' + r.inOpp + '</span>' : '<span class="mini">&nbsp;</span>')
         + '</span></button>';
     }
+    var left = unownedSecrets();
+    var pods = '';
+    var total = (S.secrets && S.secrets.length) || 4;
+    for (var q = 0; q < total; q++) {
+      var onTable = q < left;
+      var reveal = (peekFace !== null && q === 0);
+      pods += '<span class="pod' + (onTable ? '' : ' taken') + (reveal ? ' flip reveal' : '') + '">'
+        + '<span class="pstone"' + (reveal ? ' data-n="' + peekFace + '"' : '') + '></span></span>';
+    }
+    var face = tableDie || 3;
     return '<section class="panel board">'
       + '<div class="boardhead"><b>🪄 마법진</b><small>나온 돌 / 전체 · 👤는 상대 손</small>'
-      + '<span class="piles">🃏 <b>' + S.draw.length + '</b> · 🔮 <b>' + unownedSecrets() + '</b></span></div>'
+      + '<span class="piles">🃏 <b>' + S.draw.length + '</b> · 🔮 <b>' + left + '</b></span></div>'
+      + '<div class="surface">'
       + '<div class="slots">' + slots + '</div>'
+      + '<div class="undershelf">'
+      + '<div class="secretrow"><span class="sl">비밀 돌</span>' + pods + '</div>'
+      + '<div class="diewrap"><div class="die tdie" data-face="' + face + '"' + (tableRoll ? ' data-roll="1"' : '') + '>'
+      + dieFaces() + '</div><small>주사위</small></div>'
+      + '</div></div>'
       + '</section>';
   }
 
@@ -486,10 +558,15 @@
     var v = viewer();
     return '<div class="screen game">'
       + turnBarHTML()
-      + '<div class="col left">' + foePanel(1 - v) + boardHTML(v)
+      + '<div class="col left">'
+      + '<div class="tabletop">'
+      + '<div class="seat foe-seat">' + foePanel(1 - v) + '</div>'
+      + '<div class="seat board-seat">' + boardHTML(v) + '</div>'
+      + '<div class="seat my-seat">' + mePanel(v) + '</div>'
+      + '</div>'
       + (lastLine ? '<p class="lastline">' + esc(lastLine) + '</p>' : '')
       + '</div>'
-      + '<div class="col right">' + mePanel(v) + spellsHTML(v) + '</div>'
+      + '<div class="col right">' + spellsHTML(v) + '</div>'
       + '</div>';
   }
 
@@ -613,14 +690,23 @@
       + '</div></div>');
   }
 
-  function openRoundEnd() {
+  var roundIntroRound = -1;
+
+  // 판이 끝나면 먼저 내 돌이 3D로 뒤집히는 걸 보여 주고, 잠깐 뒤에 점수판을 올린다
+  function openRoundEnd(immediate) {
     var r = S.roundResult;
     if (!r) { return; }
-    if (roundSfxRound !== S.round) {
-      roundSfxRound = S.round;
-      sfx('victory');
-      if (window.AbracaVfx) window.AbracaVfx.cast('win', {});
-      sparkle(10);
+    if (!immediate && roundIntroRound !== S.round) {
+      roundIntroRound = S.round;
+      flipRackOnce();
+      if (roundSfxRound !== S.round) {
+        roundSfxRound = S.round;
+        sfx('victory');
+        if (window.AbracaVfx) window.AbracaVfx.cast('win', {});
+        sparkle(10);
+      }
+      setTimeout(function () { try { openRoundEnd(true); } catch (e) {} }, 950);
+      return;
     }
     var w = r.winner;
     var reason = '';
@@ -696,11 +782,8 @@
   function hideStage() { stage.hidden = true; stage.innerHTML = ''; }
 
   function dieHTML(face, rolling) {
-    var map = { 1: [4], 2: [0, 8], 3: [0, 4, 8] };
-    var on = map[face] || [4];
-    var cells = '';
-    for (var i = 0; i < 9; i++) cells += '<i class="' + (on.indexOf(i) !== -1 ? 'on' : '') + '"></i>';
-    return '<div class="die' + (rolling ? ' rolling' : '') + '">' + cells + '</div>';
+    return '<div class="die" data-face="' + (face || 1) + '"' + (rolling ? ' data-roll="1"' : '') + '>'
+      + dieFaces() + '</div>';
   }
 
   function stageCast(p, sp) {
@@ -811,6 +894,30 @@
     castVfx(ev);
     if (ev.kind === 'miss' || ev.kind === 'chainFail') sfx('fail');
     else if (ev.spell) spellSfx(ev.spell);
+    // 4번이 성공하면 비밀 돌이 탁자 위에서 3D로 뒤집혀 숫자를 보여 준다
+    if (ev.spell === 4 && ev.success && ev.secret !== null && ev.secret !== undefined) showPeek(ev.secret);
+  }
+
+  function showPeek(n) {
+    peekFace = n;
+    flipMine = true;
+    try { paint(); } catch (e) {}
+    setTimeout(function () {
+      peekFace = null;
+      flipMine = false;
+      try { paint(); } catch (e) {}
+    }, 1600);
+  }
+
+  function flipRackOnce() {
+    if (!S || roundFlipRound === S.round) return;
+    roundFlipRound = S.round;
+    flipMine = true;
+    try { paint(); } catch (e) {}
+    setTimeout(function () {
+      flipMine = false;
+      try { paint(); } catch (e) {}
+    }, 1400);
   }
 
   function shakeApp() {
@@ -1066,7 +1173,9 @@
     var ev = d.event || { player: viewer(), spell: n, success: false, hpDelta: [0, 0] };
     if (ev.roll !== null && ev.roll !== undefined) {
       sfx('die');
+      tableDie = null; tableRoll = true; paint();
       for (var k = 0; k < 3; k++) { showStage(stageRolling()); await sleep(120); }
+      tableRoll = false; tableDie = ev.roll; paint();
       showStage(stageRoll(ev.roll));
       await sleep(360);
     }
@@ -1183,7 +1292,9 @@
     if (ev.roll !== null) {
       var k;
       sfx('die');
+      tableDie = null; tableRoll = true; paint();
       for (k = 0; k < 3; k++) { showStage(stageRolling()); await sleep(120); }
+      tableRoll = false; tableDie = ev.roll; paint();
       showStage(stageRoll(ev.roll));
       await sleep(360);
     }
@@ -1239,7 +1350,9 @@
       if (ev.roll !== null) {
         var k;
         sfx('die');
+        tableDie = null; tableRoll = true; paint();
         for (k = 0; k < 3; k++) { showStage(stageRolling()); await sleep(120); }
+        tableRoll = false; tableDie = ev.roll; paint();
         showStage(stageRoll(ev.roll));
         await sleep(360);
       }
@@ -1300,6 +1413,12 @@
     lastSlot = null;
     lastLine = '';
     roundSfxRound = -1;
+    roundFlipRound = -1;
+    roundIntroRound = -1;
+    flipMine = false;
+    peekFace = null;
+    tableDie = null;
+    tableRoll = false;
     unlockAudio();
     syncBgm();
     hideVeil();
@@ -1520,11 +1639,11 @@
       notice: function () { return rNotice; }, poll: startPoll, stop: stopPoll
     },
     vfxOf: function (ev) { castVfx(ev); return window.AbracaVfx ? window.AbracaVfx.stats() : null; },
-    _t: { effectText: effectText, stageResult: stageResult, stageCast: stageCast, stageRoll: stageRoll, dieHTML: dieHTML, lineFor: lineFor, openContinue: openContinue, castVfx: castVfx, spellSfx: spellSfx, anchor: anchorPt },
+    _t: { effectText: effectText, stageResult: stageResult, stageCast: stageCast, stageRoll: stageRoll, dieHTML: dieHTML, lineFor: lineFor, openContinue: openContinue, castVfx: castVfx, spellSfx: spellSfx, anchor: anchorPt, react: react, showPeek: showPeek, dieFaces: dieFaces },
     html: {
       start: startHTML, game: gameHTML, end: endHTML, rulesSheet: function () { openRules(); return sheet.innerHTML; },
       slotSheet: function (n) { openSlot(n); return sheet.innerHTML; },
-      roundEndSheet: function () { openRoundEnd(); return sheet.innerHTML; },
+      roundEndSheet: function () { openRoundEnd(true); return sheet.innerHTML; },
       veil: function () { showVeil(); return veil.innerHTML; }
     }
   };

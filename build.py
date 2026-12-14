@@ -26,7 +26,8 @@ assert "http://" not in out and "https://" not in out, "외부 주소가 들어�
 
 (ROOT / "index.html").write_text(out, encoding="utf-8")
 
-missing = [n for n in ("fire", "shadow", "heal", "owl", "thunder", "blizzard", "fail", "dice", "victory", "click", "start")
+missing = [n for n in ("spell1", "spell2", "spell3", "spell4", "spell5", "spell6", "spell7", "spell8",
+                       "fail", "dice", "victory", "click", "start", "bgm")
            if not (ROOT / "sounds" / (n + ".mp3")).exists()]
 if missing:
     print("! 효과음이 없다:", ", ".join(missing), "— python3 tools/make_sounds.py")

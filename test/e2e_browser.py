@@ -24,7 +24,7 @@ SLOW = 3
 fails = []
 notes = []
 
-SPELL_SOUND = {1: "fire", 2: "shadow", 3: "heal", 4: "owl", 5: "thunder", 6: "blizzard", 7: "fire", 8: "heal"}
+SPELL_SOUND = {i: f"spell{i}" for i in range(1, 9)}
 SPELL_NAME = {1: "용용이의 분노", 2: "어둠의 방랑자", 3: "기분 좋은 바람", 4: "부엉부엉 통신",
               5: "번개 폭풍", 6: "눈보라 폭풍", 7: "불덩이 작렬", 8: "마법 물약"}
 
@@ -98,6 +98,13 @@ def main():
             try { window.__plays.push(String(this.src || '').split('/').pop()); } catch (e) {}
             return orig.apply(this, arguments);
           };
+          // 연출이 몇 초 동안 이어지는지 재기 위해 cast 호출 시각을 적어 둔다
+          window.__vfxStart = null;
+          const ocast = window.AbracaVfx.cast;
+          window.AbracaVfx.cast = function (spell, opt) {
+            window.__vfxStart = performance.now();
+            return ocast.call(this, spell, opt);
+          };
         }""")
 
         # ── 1. 시작 화면
@@ -105,8 +112,19 @@ def main():
         ok(page.evaluate("!!window.AbracaVfx"), "start: 연출 모듈 있음")
         ok(page.evaluate("!!(document.getElementById('vfx').getContext('2d'))"), "start: 캔버스 2D")
         ok(page.evaluate("(new Audio()).canPlayType('audio/mpeg') !== ''"), "start: 이 브라우저가 mp3 재생 가능")
-        ok(page.evaluate("Object.keys(window.AbracaApp.audio.files()).length") == 11, "start: 효과음 11개 준비")
+        ok(page.evaluate("Object.keys(window.AbracaApp.audio.files()).length") == 13, "start: 효과음 13개 준비")
         ok(page.query_selector('[data-act="bgm"]') is not None, "start: 배경 음악 토글 있음")
+        # 연출 캔버스가 화면 전체(100vw × 100dvh)를 덮는가
+        vfx_box = page.evaluate("""() => {
+          const c = document.getElementById('vfx'), r = c.getBoundingClientRect();
+          const cs = getComputedStyle(c);
+          return { w: Math.round(r.width), h: Math.round(r.height), iw: innerWidth, ih: innerHeight,
+                   z: cs.zIndex, pos: cs.position, pe: cs.pointerEvents };
+        }""")
+        ok(vfx_box["w"] == vfx_box["iw"] and vfx_box["h"] == vfx_box["ih"],
+           f"vfx: 캔버스가 화면 전체 ({vfx_box})")
+        ok(vfx_box["z"] == "90" and vfx_box["pos"] == "fixed" and vfx_box["pe"] == "none",
+           f"vfx: fixed·z-index 90·손짓 통과 ({vfx_box})")
         ok(page.evaluate("!!(window.AbracaApp.audio.bgm() || {}).loop"), "start: 음악은 loop 재생")
         page.screenshot(path=str(SHOTS / "01-start.png"))
 
@@ -118,6 +136,32 @@ def main():
         page.click('[data-act="begin"]')
         page.wait_for_timeout(300)
         ok(page.evaluate("!document.getElementById('veil').hidden") is False, "game: 시작 누르면 가림막 닫힘")
+        # 3D 탁자: 원근·기울인 판·입체 돌·비밀 돌·주사위 큐브
+        board = page.evaluate("""() => {
+          const t = document.querySelector('.tabletop');
+          const surf = document.querySelector('.surface');
+          return {
+            table: !!t, perspective: t ? getComputedStyle(t).perspective : '',
+            surfaceTilt: surf ? getComputedStyle(surf).transform : '',
+            stones: document.querySelectorAll('.stone3d').length,
+            tops: document.querySelectorAll('.s-top').length,
+            pods: document.querySelectorAll('.pod').length,
+            recesses: document.querySelectorAll('.recess').length,
+            cubes: document.querySelectorAll('.cface').length,
+            backCount: document.querySelectorAll('.mepanel .back').length,
+            foeGems: document.querySelectorAll('.foe .gem').length
+          };
+        }""")
+        ok(board["table"], "3d: 탁자 있음")
+        ok(board["perspective"] not in ("", "none"), f"3d: 원근 {board['perspective']}")
+        ok("matrix3d" in board["surfaceTilt"] or "matrix" in board["surfaceTilt"], "3d: 마법진 판이 기울어 있다")
+        ok(board["stones"] >= 10, f"3d: 입체 돌 {board['stones']}개")
+        ok(board["tops"] >= 10, f"3d: 돌마다 윗면 {board['tops']}개")
+        ok(board["pods"] == 4, f"3d: 비밀 돌 4자리 ({board['pods']})")
+        ok(board["recesses"] == 8, f"3d: 파인 홈 8개 ({board['recesses']})")
+        ok(board["cubes"] == 6, f"3d: 주사위 큐브 여섯 면 ({board['cubes']})")
+        ok(board["backCount"] == 5, f"3d: 내 돌 5개 뒷면 ({board['backCount']})")
+        ok(board["foeGems"] == 5, f"3d: 상대 돌 5개 공개 ({board['foeGems']})")
         page.screenshot(path=str(SHOTS / "03-board.png"))
 
         # ── 2b. 배경 음악: 첫 손짓에 시작하고 턴바에서 끄고 켤 수 있다
@@ -165,6 +209,13 @@ def main():
             ok(best["painted"] > 400, f"{n}번: 연출이 캔버스에 그려짐 (최대 픽셀 {best['painted']})")
             ok(max(best["items"], first["items"]) > 8, f"{n}번: 파티클 {max(best['items'], first['items'])}개")
             ok(first["card"], f"{n}번: 결과 카드가 보인다")
+            # 연출이 1.2~1.4초 동안 이어진다 (금방 사라지면 안 된다)
+            try:
+                page.wait_for_function("() => window.AbracaVfx.stats().count === 0", timeout=8000)
+            except Exception:
+                fails.append(f"{n}번: 연출이 끝나지 않는다 (파티클이 계속 남음)")
+            dur = page.evaluate("() => window.__vfxStart ? (performance.now() - window.__vfxStart) : -1")
+            ok(1050 <= dur <= 3000, f"{n}번: 연출 길이 {dur:.0f}ms (1.2~1.4초대여야 함)")
             # 그림은 연출을 다시 터뜨려 찍는다(캡처가 늦어도 다 찍히도록)
             page.evaluate("""(n) => {
               const A = window.AbracaApp;
@@ -282,6 +333,18 @@ def main():
         page.evaluate("() => { window.AbracaApp.options.sound = true; }")
 
         # ── 8. 콘솔 오류 없음
+        # ── 9. 주문 8가지가 모두 다른 소리를 쓴다
+        used = {}
+        for note in notes:
+            want = SPELL_SOUND[note["spell"]] + ".mp3"
+            for got in note["plays"]:
+                if got.startswith("spell"):
+                    if got in used and used[got] != note["spell"]:
+                        fails.append(f"sound: {got} 를 {used[got]}번과 {note['spell']}번이 함께 씀")
+                    used[got] = note["spell"]
+        ok(len(used) == 8, f"sound: 주문 8개가 서로 다른 파일 8개 ({sorted(used)}) {[n['plays'] for n in notes]}")
+
+        # ── 10. 콘솔 오류 없음
         ok(len(errors) == 0, "page errors: " + " | ".join(errors[:6]))
         page.screenshot(path=str(SHOTS / "50-final.png"))
         browser.close()
