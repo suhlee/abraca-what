@@ -324,8 +324,8 @@ h1.title {
   min-height: 42px;
 }
 .spell .stx { min-width: 0; flex: 1; }
-.spell .stx b { display: block; font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.spell .stx i { display: block; font-style: normal; font-size: 9.5px; color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spell .stx b { display: block; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spell .stx i { display: block; font-style: normal; font-size: 10px; color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spell .pct {
   position: absolute; right: 6px; top: 5px; font-family: var(--disp); font-size: 10px;
   color: var(--c); opacity: .9;
@@ -1785,8 +1785,12 @@ h1.title {
     if (ev.next === 'continue') { setTimeout(openContinue, 220); }
   }
 
+  var aiRunning = false;
   async function aiTurn() {
+    if (aiRunning) return;
+    aiRunning = true;
     try { await runAi(); } catch (err) { recover(err); }
+    finally { aiRunning = false; }
   }
 
   async function runAi() {

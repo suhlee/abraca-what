@@ -672,8 +672,12 @@
     if (ev.next === 'continue') { setTimeout(openContinue, 220); }
   }
 
+  var aiRunning = false;
   async function aiTurn() {
+    if (aiRunning) return;
+    aiRunning = true;
     try { await runAi(); } catch (err) { recover(err); }
+    finally { aiRunning = false; }
   }
 
   async function runAi() {
