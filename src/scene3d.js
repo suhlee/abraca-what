@@ -59,6 +59,7 @@
   /* ---------- 상태 ---------- */
 
   var renderer = null, scene = null, camera = null, canvas = null, slotEl = null;
+  var camOverlay = null;
   var world = null, dynTiles = null, dynBoard = null, dynSecrets = null, dynHands = null, dynMisc = null;
   var circleMesh = null, fxGroup = null;
   var dieGroup = null, dieMesh = null;
@@ -487,6 +488,17 @@
     camera = new THREE.PerspectiveCamera(38, 1, 0.5, 120);
     world = new THREE.Group();
     scene.add(world);
+    scene.add(camera);
+
+    // 화면을 덮는 색막 — 메테오 섬광·블리자드 한기(카메라에 붙어 있다)
+    camOverlay = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0, depthTest: false, depthWrite: false
+    }));
+    camOverlay.position.set(0, 0, -1);
+    camOverlay.frustumCulled = false;
+    camOverlay.renderOrder = 999;
+    camOverlay.visible = false;
+    camera.add(camOverlay);
 
     buildLights();
     buildTable();
@@ -505,8 +517,10 @@
   }
 
   function buildLights() {
-    scene.add(new THREE.AmbientLight(0x6a5c96, 0.55));
-    scene.add(new THREE.HemisphereLight(0x9a86ff, 0x140a24, 0.5));
+    api._amb = new THREE.AmbientLight(0x6a5c96, 0.55);
+    api._hemi = new THREE.HemisphereLight(0x9a86ff, 0x140a24, 0.5);
+    scene.add(api._amb);
+    scene.add(api._hemi);
 
     var key = new THREE.SpotLight(0xffe0b4, 1.5, 46, PI * 0.40, 0.5, 1.1);
     key.position.set(1.2, 13.5, 4.4);
@@ -523,8 +537,10 @@
 
     var fill = new THREE.PointLight(0x7a4bff, 1.25, 30, 2);
     fill.position.set(-6.4, 4.0, -3.4); scene.add(fill);
+    api._fill = fill;
     var rim = new THREE.PointLight(0x36d8ff, 0.95, 30, 2);
     rim.position.set(6.2, 3.2, 3.6); scene.add(rim);
+    api._rim = rim;
     var warm = new THREE.PointLight(0xffb060, 0.75, 22, 2);
     warm.position.set(-3.4, 2.4, 5.2); scene.add(warm);
   }
@@ -1040,7 +1056,7 @@
     if (i < 0) return;
     pPos[i * 3] = x; pPos[i * 3 + 1] = y; pPos[i * 3 + 2] = z;
     pvx[i] = o.vx || 0; pvy[i] = o.vy || 0; pvz[i] = o.vz || 0;
-    pmax[i] = o.life || 800; plife[i] = pmax[i];
+    pmax[i] = (o.life || 800) * 1.3; plife[i] = pmax[i];
     pdrag[i] = o.drag === undefined ? 0.97 : o.drag;
     pgrav[i] = o.grav === undefined ? -2 : o.grav;
     ps0[i] = (o.s0 === undefined ? 0.09 : o.s0) * 1.5;
@@ -1108,9 +1124,13 @@
 
   var fxList = [];
 
+  // 연출 길이 — 등장 → 클라이맥스 → 여운을 넉넉히 보여 주려고 1.35배로 늘린다.
+  // 모든 애니메이션이 정규화 시간(u)으로 돌아가므로 ttl 만 늘리면 전체가 함께 길어진다.
+  var FX_SCALE = 1.38;
+
   function fxAdd(obj, ttl, update, dispose) {
     fxGroup.add(obj);
-    fxList.push({ obj: obj, ttl: ttl || 1100, age: 0, update: update, dispose: dispose !== false });
+    fxList.push({ obj: obj, ttl: (ttl || 1100) * FX_SCALE, age: 0, update: update, dispose: dispose !== false });
     return obj;
   }
 
@@ -1303,7 +1323,272 @@
     return g;
   }
 
-  /* ---------- 주문별 3D 연출 ---------- */
+  /* ---------- 화면을 덮는 색막 ---------- */
+
+  function screenTint(color, opacity, dur, hold) {
+    if (!camOverlay) return;
+    var mat = camOverlay.material;
+    mat.color.setHex(color);
+    mat.opacity = opacity;
+    camOverlay.visible = true;
+    var h = hold === undefined ? 0.12 : hold;
+    fxAdd(new THREE.Object3D(), dur || 500, function (o, u) {
+      var k = u < h ? (u / h) : 1;
+      mat.opacity = opacity * (1 - clamp((u - h) / (1 - h), 0, 1)) * k;
+    }, false);
+  }
+
+  function clearTint() {
+    if (camOverlay) { camOverlay.material.opacity = 0; camOverlay.visible = false; }
+  }
+
+  /* ---------- 하늘에서 떨어지는 메테오 ---------- */
+
+  function lavaTexture() {
+    if (tex.lava) return tex.lava;
+    var S = 256, c = cv(S, S), g = c.getContext('2d');
+    var base = g.createRadialGradient(S * 0.42, S * 0.38, 8, S / 2, S / 2, S * 0.55);
+    base.addColorStop(0, '#fff6c0');
+    base.addColorStop(0.35, '#ffb040');
+    base.addColorStop(0.7, '#c03a08');
+    base.addColorStop(1, '#3a0d02');
+    g.fillStyle = base; g.fillRect(0, 0, S, S);
+    // 식은 암석 덩어리
+    for (var i = 0; i < 26; i++) {
+      var x = Math.random() * S, y = Math.random() * S, r = rnd(6, 26);
+      g.fillStyle = 'rgba(30,10,4,' + rnd(0.25, 0.7).toFixed(2) + ')';
+      g.beginPath(); g.ellipse(x, y, r, r * rnd(0.6, 1.1), rnd(0, PI), 0, TAU); g.fill();
+    }
+    // 갈라진 틈으로 새는 용암
+    for (var k = 0; k < 40; k++) {
+      var a = rnd(0, TAU), len = rnd(10, 46);
+      var sx = S / 2 + Math.cos(a) * rnd(0, 40), sy = S / 2 + Math.sin(a) * rnd(0, 40);
+      g.strokeStyle = 'rgba(255,' + (120 + Math.random() * 90 | 0) + ',40,' + rnd(0.5, 0.95).toFixed(2) + ')';
+      g.lineWidth = rnd(1, 3.4);
+      g.beginPath();
+      g.moveTo(sx, sy);
+      g.lineTo(sx + Math.cos(a) * len, sy + Math.sin(a) * len);
+      g.stroke();
+    }
+    tex.lava = mkTex(c);
+    return tex.lava;
+  }
+
+  function scorchTexture() {
+    if (tex.scorch) return tex.scorch;
+    var S = 256, c = cv(S, S), g = c.getContext('2d');
+    g.clearRect(0, 0, S, S);
+    var cx = S / 2, cy = S / 2;
+    var rg = g.createRadialGradient(cx, cy, 6, cx, cy, S * 0.48);
+    rg.addColorStop(0, 'rgba(8,4,2,.95)');
+    rg.addColorStop(0.35, 'rgba(28,12,6,.8)');
+    rg.addColorStop(0.62, 'rgba(52,24,10,.42)');
+    rg.addColorStop(0.82, 'rgba(60,30,14,.16)');
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg;
+    g.beginPath(); g.arc(cx, cy, S * 0.48, 0, TAU); g.fill();
+    // 타들어간 갈라진 결
+    g.strokeStyle = 'rgba(12,6,3,.75)';
+    for (var i = 0; i < 14; i++) {
+      var a = (i / 14) * TAU + rnd(-0.15, 0.15);
+      var r0 = S * 0.08, r1 = S * rnd(0.22, 0.46);
+      g.lineWidth = rnd(1.2, 3.4);
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      var mx = cx + Math.cos(a + rnd(-0.2, 0.2)) * (r0 + r1) * 0.5;
+      var my = cy + Math.sin(a + rnd(-0.2, 0.2)) * (r0 + r1) * 0.5;
+      g.quadraticCurveTo(mx, my, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      g.stroke();
+    }
+    tex.scorch = mkTex(c);
+    return tex.scorch;
+  }
+
+  function scorchMark(x, z, size) {
+    var m = new THREE.Mesh(new THREE.PlaneGeometry(size || 3.6, size || 3.6), new THREE.MeshBasicMaterial({
+      map: scorchTexture(), transparent: true, opacity: 0.85, depthWrite: false
+    }));
+    m.rotation.x = -PI / 2 + 0.14;
+    m.position.set(x, 0.135, z);
+    fxAdd(m, 5200, function (o, u) {
+      o.material.opacity = 0.85 * (1 - u * 0.85);
+      o.scale.setScalar(1 + u * 0.25);
+    });
+    return m;
+  }
+
+  // 진짜 메테오: 하늘 높은 곳에서 대각선으로 내리꽂혀 탁자에 충돌한다
+  function meteorStrike(me, foe, opt) {
+    opt = opt || {};
+    var to = opt.to || new THREE.Vector3(0, 0.55, -1.1);
+    var from = new THREE.Vector3(-5.6, 9.8, -6.6);
+    var core = new THREE.Mesh(new THREE.SphereGeometry(0.52, 20, 16), new THREE.MeshBasicMaterial({ map: lavaTexture() }));
+    var shell = new THREE.Mesh(new THREE.SphereGeometry(0.92, 18, 14), fxMat(0xff7a2a, 0.6));
+    var halo = new THREE.Mesh(new THREE.SphereGeometry(1.9, 16, 12), fxMat(0xff3a0a, 0.16));
+    var light = new THREE.PointLight(0xff8a2a, 16, 30, 2);
+    core.add(shell); core.add(halo); core.add(light);
+    var dur = opt.dur || 640;
+    var hit = false;
+    shake(0.12, 300);
+    fxAdd(core, dur, function (o, u) {
+      var e = Math.pow(u, 1.55);                  // 점점 빨라진다
+      o.position.set(
+        from.x + (to.x - from.x) * e,
+        from.y + (to.y - from.y) * e,
+        from.z + (to.z - from.z) * e
+      );
+      o.scale.setScalar(1 + u * 0.35);
+      var p = o.position;
+      for (var i = 0; i < 6; i++) {
+        spawnParticle(p.x + rnd(-0.25, 0.25), p.y + rnd(-0.2, 0.4), p.z + rnd(-0.25, 0.25), {
+          vx: rnd(-0.5, 0.5) + 1.2, vy: rnd(0.4, 2.2), vz: rnd(0.2, 1.4),
+          life: rnd(420, 980), grav: 0.8, drag: 0.955,
+          s0: rnd(0.35, 0.95), s1: 0.05,
+          color: colorPick([0xffe6a8, 0xffd27a, 0xff8a2a, 0xff3a0a])
+        });
+      }
+      if (!hit && u > 0.985) { hit = true; meteorImpact(to); }
+    });
+  }
+
+  function meteorImpact(to) {
+    shake(0.85, 1200);
+    screenTint(0xffd8a0, 0.7, 480, 0.08);
+    lightFlash(0xffb060, 30, 760, new THREE.Vector3(to.x, 2.2, to.z));
+    ringWave(to.x, to.z, 0xffe6a8, 0.2, 9.5, 620, 0.4);
+    ringWave(to.x, to.z, 0xffb060, 0.25, 8.0, 820, 0.25);
+    ringWave(to.x, to.z, 0xff5a1a, 0.3, 6.2, 1050, 0.16);
+    burst(to.x, to.y + 0.35, to.z, {
+      n: 150, colors: [0xffffff, 0xffe6a8, 0xffb060, 0xff6a2a, 0xff3a0a],
+      min: 2.4, max: 9.5, life: 1500, up: 2.6, grav: -3.0, s0: 0.95, s1: 0.1
+    });
+    // 하늘로 솟구치는 불티
+    for (var i = 0; i < 60; i++) {
+      spawnParticle(to.x + rnd(-1.8, 1.8), 0.5, to.z + rnd(-1.4, 1.4), {
+        vx: rnd(-1.2, 1.2), vy: rnd(4.5, 10), vz: rnd(-1.2, 1.2),
+        life: rnd(900, 1800), grav: -3.8, drag: 0.99,
+        s0: rnd(0.18, 0.5), s1: 0.02,
+        color: colorPick([0xffd27a, 0xff8a2a, 0xff4a1a])
+      });
+    }
+    // 돌처럼 무거운 연기
+    for (var k = 0; k < 12; k++) {
+      var smoke = new THREE.Mesh(new THREE.SphereGeometry(rnd(0.4, 0.9), 10, 8), new THREE.MeshBasicMaterial({
+        color: 0x2a2028, transparent: true, opacity: 0.4, depthWrite: false
+      }));
+      smoke.position.set(to.x + rnd(-1.4, 1.4), to.y + rnd(0.1, 0.8), to.z + rnd(-1.0, 1.0));
+      fxAdd(smoke, rnd(1200, 2000), function (o, u) {
+        o.position.y += 0.008;
+        o.scale.setScalar(1 + u * 2.2);
+        o.material.opacity = 0.4 * (1 - u);
+      });
+    }
+    sphereFlash(to.x, to.y + 0.2, to.z, 0xffd9a0, 2.8, 520);
+    scorchMark(to.x, to.z, 4.2);
+    // 남는 불빛 잔상
+    var glow = new THREE.PointLight(0xff6a1a, 6, 12, 2);
+    glow.position.set(to.x, 0.8, to.z);
+    fxAdd(glow, 2600, function (o, u) { o.intensity = 6 * (1 - u) * (1 - u); }, false);
+  }
+
+  /* ---------- 화면을 덮는 눈보라 ---------- */
+
+  function snowSwarm(dur) {
+    var N = 260;
+    var geo = new THREE.BufferGeometry();
+    var pos = new Float32Array(N * 3);
+    var st = [];
+    for (var i = 0; i < N; i++) {
+      var s = {
+        a: rnd(0, TAU), r: rnd(0.4, 6.4), y: rnd(0, 5.2),
+        spin: rnd(0.7, 2.6) * (Math.random() < 0.5 ? 1 : -1),
+        fall: rnd(0.7, 2.6), wob: rnd(0.1, 0.5), ph: rnd(0, TAU)
+      };
+      st.push(s);
+      pos[i * 3] = Math.cos(s.a) * s.r;
+      pos[i * 3 + 1] = s.y;
+      pos[i * 3 + 2] = Math.sin(s.a) * s.r;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    var mat = new THREE.PointsMaterial({
+      color: 0xe8f7ff, size: 0.115, transparent: true, opacity: 0.95,
+      depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true
+    });
+    var pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false;
+    fxAdd(pts, dur || 2000, function (o, u, dt) {
+      var arr = o.geometry.attributes.position.array;
+      for (var i = 0; i < N; i++) {
+        var s = st[i];
+        s.a += s.spin * dt * 1.4;
+        s.y -= s.fall * dt;
+        s.r += Math.sin(s.y * 1.6 + s.ph) * 0.35 * dt;
+        if (s.y < 0.1) { s.y = rnd(4.2, 5.6); s.r = rnd(0.4, 6.4); }
+        arr[i * 3] = Math.cos(s.a) * s.r + Math.sin(s.y * 2 + s.ph) * s.wob;
+        arr[i * 3 + 1] = s.y;
+        arr[i * 3 + 2] = Math.sin(s.a) * s.r;
+      }
+      o.geometry.attributes.position.needsUpdate = true;
+      o.material.opacity = 0.95 * Math.min(1, (1 - u) * 2.2);
+    });
+  }
+
+  function icePillars(zc, dur) {
+    var xs = [-2.3, -1.15, 0, 1.15, 2.3];
+    for (var i = 0; i < xs.length; i++) {
+      (function (k, x) {
+        var h = rnd(1.3, 2.8);
+        var m = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.09, 0.32, h, 6),
+          new THREE.MeshStandardMaterial({
+            color: 0xbfeaff, emissive: 0x5fb8e8, emissiveIntensity: 0.55,
+            roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.85, flatShading: true
+          })
+        );
+        m.position.set(x, 0.06, zc + rnd(-0.5, 0.5));
+        m.rotation.z = rnd(-0.16, 0.16);
+        m.scale.setScalar(0.01);
+        var delay = k * 70;
+        fxAdd(m, (dur || 1500), function (o, u) {
+          var t = clamp((u * (dur || 1500) - delay) / 260, 0, 1);   // 뾱 솟아오른다
+          var back = clamp((u - 0.78) / 0.22, 0, 1);
+          var s = (0.6 + 0.4 * Math.sin(Math.min(1, t) * PI * 0.5)) * (1 - back * 0.75);
+          o.scale.set(Math.max(0.01, s), Math.max(0.01, s * (0.6 + t * 0.6)), Math.max(0.01, s));
+          o.material.opacity = 0.85 * (1 - back);
+        });
+        // 바닥에 얼음 부스러기
+        for (var q = 0; q < 6; q++) {
+          spawnParticle(x + rnd(-0.3, 0.3), 0.2, m.position.z + rnd(-0.3, 0.3), {
+            vx: rnd(-1.2, 1.2), vy: rnd(1.2, 3.2), vz: rnd(-1.2, 1.2),
+            life: rnd(500, 1100), grav: -3, drag: 0.95, s0: rnd(0.12, 0.3),
+            color: colorPick([0xffffff, 0xdff2ff, 0x9fd8ff])
+          });
+        }
+      })(i, xs[i]);
+    }
+  }
+
+  // 한기가 탁자를 감싼다 — 조명이 청백색으로 식는다
+  function coldShift(dur) {
+    var amb = api._amb, hemi = api._hemi, key = api._key, fill = api._fill;
+    if (!amb || !key) return;
+    var amb0 = amb.color.clone(), hemi0 = hemi ? hemi.color.clone() : null, key0 = key.color.clone();
+    var fill0 = fill ? fill.color.clone() : null;
+    var iced = new THREE.Color(0x9fd8ff);
+    var cold = new THREE.Color(0x6fb0ff);
+    fxAdd(new THREE.Object3D(), dur || 2000, function (o, u) {
+      var rise = clamp(u / 0.14, 0, 1);
+      var back = clamp((u - 0.66) / 0.34, 0, 1);
+      var k = rise * (1 - back);
+      amb.color.copy(amb0).lerp(iced, k * 0.8);
+      if (hemi0) hemi.color.copy(hemi0).lerp(iced, k * 0.9);
+      key.color.copy(key0).lerp(iced, k * 0.85);
+      if (fill0 && fill) fill.color.copy(fill0).lerp(cold, k * 0.9);
+    }, false);
+  }
+
+  /* ---------- 용의 숭결 ---------- */
+
 
   function seatPoint(p) {
     // 연출이 터지는 자리 — 돌에 가리지 않게 돌 위 허공
@@ -1319,95 +1604,359 @@
 
   function castFrom(ev) { return ev && ev.player === 1 ? 1 : 0; }
 
+  function wingGeometry() {
+    if (geo.wing) return geo.wing;
+    var s = new THREE.Shape();
+    s.moveTo(0, 0);
+    s.quadraticCurveTo(0.45, 0.62, 1.45, 0.86);
+    s.quadraticCurveTo(1.18, 0.34, 1.36, 0.02);
+    s.quadraticCurveTo(0.98, -0.06, 1.06, -0.44);
+    s.quadraticCurveTo(0.62, -0.34, 0.52, -0.66);
+    s.quadraticCurveTo(0.26, -0.34, 0, 0);
+    geo.wing = new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: false, curveSegments: 10 });
+    return geo.wing;
+  }
+
+  function puffGeo() {
+    if (!geo.puff) geo.puff = new THREE.SphereGeometry(1, 10, 8);
+    return geo.puff;
+  }
+
+  function cloudMesh(color, r, emis, opacity) {
+    var g = new THREE.Group();
+    var m = new THREE.MeshStandardMaterial({
+      color: color, emissive: emis || color, emissiveIntensity: 0.35,
+      roughness: 0.95, metalness: 0.0, flatShading: true,
+      transparent: true, opacity: opacity === undefined ? 0.8 : opacity
+    });
+    for (var i = 0; i < 4; i++) {
+      var s = new THREE.Mesh(puffGeo(), m);
+      s.position.set(rnd(-r * 0.6, r * 0.6), rnd(-r * 0.18, r * 0.2), rnd(-r * 0.3, r * 0.3));
+      s.scale.setScalar(r * rnd(0.5, 0.85));
+      g.add(s);
+    }
+    return g;
+  }
+
+  function ghostMesh(color) {
+    var g = new THREE.Group();
+    var m = new THREE.MeshStandardMaterial({
+      color: color || 0x5a3ab8, emissive: color || 0x3a1f8a, emissiveIntensity: 0.32,
+      roughness: 0.75, metalness: 0.1, transparent: true, opacity: 0.8
+    });
+    var body = new THREE.Mesh(puffGeo(), m);
+    body.scale.set(0.34, 0.4, 0.3);
+    g.add(body);
+    var skirt = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.0, 14, 1, true), m);
+    skirt.position.y = -0.56;
+    skirt.rotation.x = PI;
+    g.add(skirt);
+    var eyeMat = new THREE.MeshBasicMaterial({ color: 0xefe2ff });
+    [-1, 1].forEach(function (s2) {
+      var eye = new THREE.Mesh(new THREE.SphereGeometry(0.062, 8, 6), eyeMat);
+      eye.position.set(s2 * 0.13, 0.07, 0.28);
+      g.add(eye);
+      var mouth = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: 0x2a0f4a }));
+      mouth.position.set(0, -0.12, 0.3);
+      mouth.scale.set(1.4, 1, 0.6);
+      g.add(mouth);
+    });
+    return g;
+  }
+
+  function moonMesh() {
+    var m = new THREE.Mesh(
+      new THREE.TorusGeometry(32, 9, 10, 26, Math.PI * 1.32),
+      new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.95 })
+    );
+    m.scale.setScalar(0.012);
+    m.rotation.z = -0.5;
+    return m;
+  }
+
+  function flaskMesh() {
+    var g = new THREE.Group();
+    var glassMat = new THREE.MeshStandardMaterial({
+      color: 0xffd9f0, transparent: true, opacity: 0.34, roughness: 0.06, metalness: 0.15
+    });
+    var body = new THREE.Mesh(puffGeo(), glassMat);
+    body.scale.set(0.55, 0.52, 0.55);
+    body.castShadow = true;
+    g.add(body);
+    var liquid = new THREE.Mesh(puffGeo(), new THREE.MeshBasicMaterial({ color: 0xff4aa8, transparent: true, opacity: 0.95 }));
+    liquid.scale.set(0.44, 0.33, 0.44);
+    liquid.position.y = -0.08;
+    g.add(liquid);
+    var neck = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.19, 0.34, 10), glassMat);
+    neck.position.y = 0.54;
+    g.add(neck);
+    var cork = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.13, 10), new THREE.MeshStandardMaterial({ color: 0xb98a5a, roughness: 0.9 }));
+    cork.position.y = 0.74;
+    g.add(cork);
+    g.userData.liquid = liquid;
+    return g;
+  }
+
+  function dragonHeadMesh() {
+    var g = new THREE.Group();
+    var skin = new THREE.MeshStandardMaterial({
+      color: 0x1a0508, roughness: 0.8, metalness: 0.25,
+      emissive: 0x6a0a10, emissiveIntensity: 0.32
+    });
+    // 머리 — 앞뒤로 긴 타원
+    var skull = new THREE.Mesh(puffGeo(), skin);
+    skull.scale.set(0.42, 0.36, 0.58);
+    g.add(skull);
+    // 주둥이 (길게 뻗은 턱)
+    var snout = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.28, 1.25, 10), skin);
+    snout.rotation.x = PI / 2;
+    snout.position.set(0, -0.06, 0.78);
+    g.add(snout);
+    var jaw = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 1.0), skin);
+    jaw.position.set(0, -0.24, 0.72);
+    g.add(jaw);
+    // 눈두덩과 날카로운 뿔
+    var brow = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.14, 0.34), skin);
+    brow.position.set(0, 0.2, 0.3);
+    g.add(brow);
+    [-1, 1].forEach(function (s2) {
+      var horn = new THREE.Mesh(new THREE.ConeGeometry(0.085, 1.0, 8), skin);
+      horn.position.set(s2 * 0.24, 0.44, -0.14);
+      horn.rotation.z = s2 * 0.5;
+      horn.rotation.x = -0.55;
+      g.add(horn);
+      var eye = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
+      eye.position.set(s2 * 0.2, 0.12, 0.42);
+      g.add(eye);
+      var fang = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.18, 6),
+        mat.tooth || (mat.tooth = new THREE.MeshBasicMaterial({ color: 0xfff0d0 })));
+      fang.position.set(s2 * 0.12, -0.2, 1.16);
+      fang.rotation.x = PI;
+      g.add(fang);
+      // 볼 뿔
+      var cheek = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.34, 6), skin);
+      cheek.position.set(s2 * 0.34, -0.02, 0.18);
+      cheek.rotation.z = s2 * 1.3;
+      g.add(cheek);
+    });
+    // 등줄기 가시
+    for (var i = 0; i < 4; i++) {
+      var spike = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.26 - i * 0.04, 6), skin);
+      spike.position.set(0, 0.3 - i * 0.02, -0.1 - i * 0.16);
+      spike.rotation.x = -0.35;
+      g.add(spike);
+    }
+    return g;
+  }
+
+  /* ---------- 1. 용용이의 분노 — 용이 솟구쳐 포효하고 불을 뿜는다 ---------- */
+
   function fxDragon(me, foe) {
-    var from = seatPoint(me), to = impactPoint(foe);
-    var col = SPELL_FX[1];
-    shake(0.34, 900);
-    // 불길이 상대 쪽으로 밀려간다
-    projectile(from, to, 0xff7a2a, 1.7, 520, function () {
-      burst(to.x, to.y, to.z, { n: 90, colors: [0xffd27a, 0xff8a2a, 0xff4a1a, 0xffffff], min: 1.5, max: 5.6, life: 1200, up: 1.8, grav: -2.2, s0: 0.75, s1: 0.12 });
-      ringWave(to.x, to.z, 0xff7a3a, 0.3, 7.2, 950);
-      ringWave(to.x, to.z, 0xffd27a, 0.2, 4.0, 660, 0.2);
-      sphereFlash(to.x, to.y, to.z, 0xffb060, 2.2, 700);
-      lightFlash(0xff8a3a, 16, 900, new THREE.Vector3(to.x, 2.4, to.z));
-      shake(0.5, 760);
-      for (var i = 0; i < 14; i++) {
-        var f = new THREE.Mesh(new THREE.ConeGeometry(rnd(0.28, 0.62), rnd(1.2, 2.4), 8), fxMat(0xff8a2a, 0.6));
-        f.position.set(to.x + rnd(-1.6, 1.6), to.y - 0.4, to.z + rnd(-0.6, 0.6));
-        fxAdd(f, rnd(700, 1200), function (o, u) {
-          o.scale.y = 1 - u * 0.7;
-          o.position.y += 0.006;
-          o.material.opacity = 0.65 * (1 - u);
+    var to = impactPoint(foe);
+    var mouth = new THREE.Vector3(0, 2.55, 1.05);
+    shake(0.34, 1000);
+    // 용의 머리가 탁자 위로 솟아오른다 (돌 위 허공, 화면 가운데)
+    var dragon = dragonHeadMesh();
+    dragon.position.set(0, -1.5, 1.6);
+    dragon.rotation.y = PI - 0.55;   // 상대를 향하되 얼굴이 보이게
+    fxAdd(dragon, 1750, function (o, u) {
+      var rise = clamp(u / 0.2, 0, 1);
+      var sink = clamp((u - 0.84) / 0.16, 0, 1);
+      var e = 1 - Math.pow(1 - rise, 2);
+      o.position.y = -1.5 + 4.1 * e - sink * 3.0;
+      o.position.z = 1.6 - e * 0.5;
+      o.rotation.z = Math.sin(u * 36) * 0.05 * (1 - sink);
+      o.rotation.x = -0.12 - Math.sin(u * 9) * 0.08;
+      o.rotation.y = PI - 0.55 + Math.sin(u * 5) * 0.14;
+      var sc = 1.15 * (1 + Math.sin(u * 13) * 0.03);
+      o.scale.setScalar(sc);
+    });
+    // 날개 실루엣이 펼쳐진다
+    var wingMat = new THREE.MeshStandardMaterial({
+      color: 0x140610, roughness: 0.85, metalness: 0.15,
+      emissive: 0x2a0410, emissiveIntensity: 0.3, side: THREE.DoubleSide
+    });
+    [-1, 1].forEach(function (s) {
+      var w = new THREE.Mesh(wingGeometry(), wingMat);
+      w.position.set(s * 1.25, 2.3, 1.05);
+      w.rotation.y = PI - s * 0.85;
+      fxAdd(w, 1750, function (o, u) {
+        var rise = clamp(u / 0.22, 0, 1);
+        var sink = clamp((u - 0.84) / 0.16, 0, 1);
+        var flap = Math.sin(u * 22) * 0.3;
+        o.position.y = 1.1 + 1.9 * rise - sink * 2.2;
+        o.rotation.z = s * (0.2 + flap * 0.28);
+        o.rotation.y = PI - s * (0.85 + flap * 0.2);
+        o.scale.set(s * (0.5 + 0.7 * rise), 0.5 + 0.7 * rise, 1);
+      });
+    });
+    // 입에서 뿜어지는 화염 브레스
+    var n = 7;
+    for (var i = 0; i < n; i++) {
+      (function (k) {
+        var t = (k + 1) / n;
+        var cone = new THREE.Mesh(
+          new THREE.ConeGeometry(0.22 + t * 0.5, 0.8 + t * 0.5, 10),
+          fxMat(k < 2 ? 0xffd27a : 0xff6a1a, 0.2)
+        );
+        cone.position.lerpVectors(mouth, to, t);
+        cone.rotation.x = PI / 2 + 0.25;
+        var delay = 0.26 + k * 0.05;
+        fxAdd(cone, 1750, function (o, u) {
+          var local = clamp((u - delay) / 0.26, 0, 1);
+          var out = clamp((u - 0.78) / 0.22, 0, 1);
+          o.scale.setScalar(Math.max(0.01, 0.15 + local * 1.1));
+          o.material.opacity = 0.24 * local * (1 - out);
+        });
+      })(i);
+    }
+    // 불줄기를 따라 흐르는 불티
+    fxAdd(new THREE.Object3D(), 1750, function (o, u) {
+      if (u < 0.28 || u > 0.86) return;
+      var p = (u - 0.28) / 0.58;
+      for (var i = 0; i < 6; i++) {
+        var t = Math.min(1, Math.max(0, p + rnd(-0.06, 0.12)));
+        var x = mouth.x + (to.x - mouth.x) * t + rnd(-0.3, 0.3);
+        var y = mouth.y + (to.y + 0.15 - mouth.y) * t + rnd(-0.25, 0.45);
+        var z = mouth.z + (to.z - mouth.z) * t + rnd(-0.3, 0.3);
+        spawnParticle(x, y, z, {
+          vx: rnd(-0.5, 0.5), vy: rnd(0.4, 1.8), vz: rnd(-2.4, -0.5),
+          life: rnd(420, 950), grav: -1.4, drag: 0.95,
+          s0: rnd(0.35, 0.95), s1: 0.04,
+          color: colorPick([0xffe6a8, 0xffb060, 0xff6a2a, 0xff3a0a])
         });
       }
-    });
-    burst(from.x, from.y, from.z, { n: 30, colors: [0xffb060, 0xff6a2a], min: 0.6, max: 2.8, life: 700, s0: 0.4 });
+      if (p > 0.92 && !o.userData.hit) {
+        o.userData.hit = true;
+        burst(to.x, to.y + 0.2, to.z, {
+          n: 70, colors: [0xffe6a8, 0xff8a2a, 0xff3a0a], min: 1.2, max: 5.0,
+          life: 1000, up: 1.4, grav: -2.4, s0: 0.7, s1: 0.1
+        });
+        ringWave(to.x, to.z, 0xff7a3a, 0.3, 5.6, 800);
+        lightFlash(0xff8a3a, 14, 700, new THREE.Vector3(to.x, 2.0, to.z));
+        shake(0.45, 600);
+      }
+    }, false);
   }
+
+  /* ---------- 2. 어둠의 방랑자 — 유령들이 안개 속에서 솟아 덮친다 ---------- */
 
   function fxShadow(me, foe) {
     var from = seatPoint(me), to = impactPoint(foe);
     var col = SPELL_FX[2];
-    shake(0.16, 700);
-    for (var i = 0; i < 9; i++) tendril(to.x + rnd(-2.4, 2.4), to.z + rnd(-1.6, 1.6), to.x + rnd(-0.4, 0.4), to.z + rnd(-0.35, 0.35), colorPick([0x9a5cff, 0x7a3fe0, 0xc9a0ff]));
-    ringWave(to.x, to.z, 0x9a5cff, 0.4, 3.4, 900);
-    burst(to.x, to.y, to.z, { n: 60, colors: [0xb07aff, 0x7a3fe0, 0x2a0f4a], min: 0.6, max: 2.8, life: 1100, up: 0.6, grav: -0.8, s0: 0.55, s1: 0.1 });
+    shake(0.2, 900);
+    // 보랏빛 안개가 탁자를 덮는다
+    for (var f = 0; f < 5; f++) {
+      var fog = cloudMesh(0x2a1050, rnd(0.9, 1.5), 0x4a1f8a, 0.5);
+      fog.position.set(rnd(-3, 3), 0.25, rnd(-2.4, 1.6));
+      fxAdd(fog, 1600, function (o, u) {
+        o.rotation.y += 0.004;
+        o.position.y = 0.1 + Math.sin(u * PI) * 0.5;
+        o.children.forEach(function (ch) { ch.material.opacity = 0.5 * Math.sin(Math.min(1, u * 1.6) * PI * 0.8); });
+        o.scale.setScalar(0.8 + u * 0.9);
+      });
+    }
+    // 유령 셋이 솟아올라 상대에게로 날아간다
+    for (var i = 0; i < 3; i++) {
+      (function (k) {
+        var g = ghostMesh(colorPick([0x9a6aff, 0x7a4be0, 0xc09aff]));
+        var start = new THREE.Vector3(rnd(-1.8, 1.8), -0.5, rnd(-1.4, 1.2));
+        var end = new THREE.Vector3(to.x + rnd(-1.1, 1.1), to.y + rnd(-0.3, 0.5), to.z + rnd(-0.6, 0.6));
+        var delay = k * 0.12;
+        fxAdd(g, 1650, function (o, u) {
+          var t = clamp((u - delay) / 0.5, 0, 1);
+          var out = clamp((u - 0.7) / 0.3, 0, 1);
+          var e = 1 - Math.pow(1 - t, 2.2);
+          o.position.lerpVectors(start, end, e);
+          o.position.y = start.y + (end.y - start.y) * e + Math.sin(t * PI) * 0.9;
+          o.position.x += Math.sin(u * 7 + k) * 0.16;
+          o.rotation.y = Math.sin(u * 4 + k) * 0.5;
+          o.rotation.z = Math.sin(u * 6 + k * 2) * 0.16;
+          o.scale.setScalar((0.7 + 0.5 * Math.sin(Math.min(1, t * 1.4) * PI * 0.5)) * (1 - out));
+          o.visible = out < 0.99;
+          o.children.forEach(function (ch) {
+            if (ch.material && ch.material.transparent) ch.material.opacity = 0.85 * (1 - out);
+          });
+        });
+      })(i);
+    }
+    ringWave(to.x, to.z, 0x9a5cff, 0.4, 3.6, 950);
+    burst(to.x, to.y, to.z, { n: 50, colors: [0xb07aff, 0x7a3fe0, 0x2a0f4a], min: 0.5, max: 2.6, life: 1100, up: 0.5, grav: -0.8, s0: 0.5, s1: 0.1 });
     lightFlash(0x7a3fe0, 10, 900, new THREE.Vector3(to.x, 2.2, to.z));
-    // 생명 구슬이 상대 → 나에게로
-    var orb = new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 14), fxMat(0xc08bff, 1));
-    var halo = new THREE.Mesh(new THREE.SphereGeometry(0.8, 14, 10), fxMat(0x9a5cff, 0.26));
+    // 빼앗은 생명이 구슬로 나에게로 흘러온다
+    var orb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 18, 14), fxMat(0xc08bff, 1));
+    var halo = new THREE.Mesh(new THREE.SphereGeometry(0.75, 14, 10), fxMat(0x9a5cff, 0.28));
     orb.add(halo);
-    var l = new THREE.PointLight(0xb07aff, 6, 10, 2); orb.add(l);
+    orb.add(new THREE.PointLight(0xb07aff, 7, 10, 2));
     var a = new THREE.Vector3(to.x, to.y, to.z), b = new THREE.Vector3(from.x, from.y, from.z);
-    fxAdd(orb, 950, function (o, u) {
+    fxAdd(orb, 1000, function (o, u) {
       var e = u * u * (3 - 2 * u);
       o.position.lerpVectors(a, b, e);
       o.position.y = 1.3 + Math.sin(e * PI) * 1.2;
-      burst(o.position.x, o.position.y, o.position.z, { n: 2, colors: [0xb07aff, 0xffffff], min: 0.2, max: 1.0, life: 520, s0: 0.34, grav: -0.6, drag: 0.9 });
-      if (u > 0.96) burst(b.x, b.y, b.z, { n: 26, colors: [0xb07aff, 0xffffff], min: 0.5, max: 2.4, life: 600, s0: 0.4 });
+      burst(o.position.x, o.position.y, o.position.z, { n: 2, colors: [0xb07aff, 0xffffff], min: 0.2, max: 1.0, life: 520, s0: 0.3, grav: -0.6, drag: 0.9 });
+      if (u > 0.96) burst(b.x, b.y, b.z, { n: 24, colors: [0xb07aff, 0xffffff], min: 0.5, max: 2.2, life: 600, s0: 0.35 });
     });
   }
 
+  /* ---------- 3. 기분 좋은 바람 — 달콤한 구름·초승달·별이 내려앉는 회복 ---------- */
+
   function fxHeal(me) {
     var c = seatFloor(me);
-    var col = SPELL_FX[3];
-    ringWave(c.x, c.z, 0x6cf0b4, 0.3, 3.2, 900);
-    ringWave(c.x, c.z, 0xfff0b0, 0.2, 1.8, 640, 0.2);
-    lightFlash(0x5cf0a4, 3.2, 900, new THREE.Vector3(c.x, 1.6, c.z));
-    for (var i = 0; i < 90; i++) {
+    ringWave(c.x, c.z, 0x9ef0c4, 0.3, 3.2, 950);
+    ringWave(c.x, c.z, 0xffe0f0, 0.2, 1.9, 700, 0.2);
+    lightFlash(0x9cf0c0, 5, 1200, new THREE.Vector3(c.x, 1.8, c.z));
+    // 포근한 구름이 천천히 돌며 내려앉는다
+    for (var i = 0; i < 5; i++) {
+      (function (k) {
+        var cl = cloudMesh(colorPick([0xffd9ea, 0xd9f0ff, 0xfff0c8, 0xd7ffe8]), rnd(0.35, 0.6), 0xffc0dd, 0.72);
+        var ang = (k / 5) * TAU;
+        var rr = rnd(1.0, 2.2);
+        cl.position.set(c.x + Math.cos(ang) * rr, rnd(1.5, 2.4), c.z + Math.sin(ang) * rr * 0.7);
+        fxAdd(cl, 1700, function (o, u) {
+          var a2 = ang + u * 1.5;
+          o.position.x = c.x + Math.cos(a2) * rr;
+          o.position.z = c.z + Math.sin(a2) * rr * 0.7;
+          o.position.y = 2.5 - u * 1.0;
+          o.rotation.y += 0.006;
+          o.scale.setScalar(0.7 + Math.sin(u * PI) * 0.3);
+          o.children.forEach(function (ch) { ch.material.opacity = 0.72 * (1 - Math.pow(u, 3)); });
+        });
+      })(i);
+    }
+    // 초승달이 떠오른다
+    var moon = moonMesh();
+    moon.position.set(0.2, 2.6, -0.6);
+    fxAdd(moon, 1700, function (o, u) {
+      o.position.y = 1.9 + u * 0.9;
+      o.rotation.z = -0.5 + Math.sin(u * 4) * 0.12;
+      o.material.opacity = 0.95 * Math.sin(Math.min(1, u * 1.4) * PI * 0.55);
+    });
+    // 별과 하트가 소용돌이처럼 떠오른다
+    for (var s = 0; s < 80; s++) {
       var a = rnd(0, TAU), r = rnd(0.2, 1.9);
-      spawnParticle(c.x + Math.cos(a) * r, rnd(0.2, 0.6), c.z + Math.sin(a) * r, {
-        vx: Math.cos(a + PI / 2) * 0.7, vy: rnd(0.9, 2.3), vz: Math.sin(a + PI / 2) * 0.7,
-        life: rnd(700, 1400), grav: -1.4, drag: 0.99, s0: rnd(0.08, 0.2), color: colorPick([0x6cf0b4, 0xd8ffe8, 0xfff0b0])
+      spawnParticle(c.x + Math.cos(a) * r, rnd(0.2, 0.7), c.z + Math.sin(a) * r, {
+        vx: Math.cos(a + PI / 2) * 0.8, vy: rnd(0.9, 2.4), vz: Math.sin(a + PI / 2) * 0.8,
+        life: rnd(800, 1500), grav: -1.2, drag: 0.99, s0: rnd(0.08, 0.2),
+        color: colorPick([0x9ef0c4, 0xffe9f4, 0xfff0b0, 0xffffff])
       });
     }
-    // 솟는 바람 리본
-    for (var k = 0; k < 4; k++) {
-      var pts = [];
-      for (var s = 0; s <= 24; s++) {
-        var u = s / 24;
-        var an = u * TAU * 1.6 + k * 1.6;
-        var rr = 0.4 + u * 1.5;
-        pts.push(new THREE.Vector3(c.x + Math.cos(an) * rr, 0.2 + u * 2.1, c.z + Math.sin(an) * rr));
-      }
-      var tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.035, 5, false), fxMat(0x8cf7c4, 0.6));
-      fxAdd(tube, 1200, function (o, u) { o.material.opacity = 0.6 * (1 - u); });
-    }
-    for (var h = 0; h < 4; h++) {
-      var heart = heartMesh(0xff9ecf);
-      heart.position.set(c.x + rnd(-1.2, 1.2), 0.6, c.z + rnd(-0.7, 0.7));
-      fxAdd(heart, 1200, function (o, u) {
-        o.position.y = 0.6 + u * 2.2;
+    for (var h = 0; h < 5; h++) {
+      var heart = heartMesh(colorPick([0xff9ecf, 0xffc0dd]));
+      heart.position.set(c.x + rnd(-1.3, 1.3), 0.6, c.z + rnd(-0.7, 0.7));
+      fxAdd(heart, 1500, function (o, u) {
+        o.position.y = 0.6 + u * 2.1;
         o.rotation.y += 0.05;
-        o.material.opacity = 0.9 * (1 - u);
+        o.material.opacity = 0.95 * (1 - u);
       });
     }
   }
 
+  /* ---------- 4. 부엉부엉 통신 — 부엉이가 날아와 비밀의 돌을 비춘다 ---------- */
+
   function fxOwl(me) {
     var c = new THREE.Vector3(0, 0.16, -0.4);
-    var col = SPELL_FX[4];
     shake(0.1, 600);
-    // 떠오르는 황금 마법진
+    // 황금 마법진이 떠오른다
     for (var i = 0; i < 2; i++) {
       var ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.06, 64), fxMat(0xffd27a, 0.9));
       ring.rotation.x = -PI / 2;
@@ -1425,145 +1974,234 @@
     ring2.rotation.x = -PI / 2;
     ring2.position.set(c.x, 0.35, c.z);
     fxAdd(ring2, 1300, function (o, u) {
-      o.rotation.z += 0.06;
+      o.rotation.z += 0.05;
       o.position.y = 0.35 + u * 2.2;
       o.material.opacity = 0.8 * (1 - u);
     });
-    // 별가루
-    for (var k = 0; k < 110; k++) {
-      var a = rnd(0, TAU), r = rnd(0.3, 3.4);
-      spawnParticle(c.x + Math.cos(a) * r, rnd(0.3, 1.6), c.z + Math.sin(a) * r, {
+    // 부엉이가 비밀의 돌 위로 날아와 앉는다
+    var owl = owlMesh();
+    owl.scale.setScalar(1.25);
+    var secretTop = new THREE.Vector3(SECRET_X[1] || 0, 0.75, SECRET_Z);
+    var start = new THREE.Vector3(-5.6, 3.4, -2.6);
+    fxAdd(owl, 1700, function (o, u) {
+      var arrive = clamp(u / 0.45, 0, 1);
+      var leave = clamp((u - 0.82) / 0.18, 0, 1);
+      var e = 1 - Math.pow(1 - arrive, 3);
+      o.position.lerpVectors(start, secretTop, e);
+      o.position.y = 3.4 + (secretTop.y - 3.4) * e + Math.sin(u * 9) * 0.12 * (1 - arrive);
+      o.position.x += leave * 4.5;
+      o.position.y += leave * 1.2;
+      o.rotation.y = -0.4 + Math.sin(u * 6) * 0.12;
+      o.children.forEach(function (ch) {
+        if (ch.name === 'wing') ch.rotation.z = Math.sin(u * 60) * 0.55 * (1 - arrive * 0.7);
+      });
+      o.scale.setScalar(1.25 * (1 - leave));
+    });
+    // 황금빛 투시 광선이 비밀의 돌로 내려온다
+    var beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffe6a8, transparent: true, opacity: 0.0,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    var beam = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.5, 18, 1, true), beamMat);
+    beam.position.copy(secretTop);
+    beam.position.y += 0.75;
+    beam.rotation.x = PI;   // 뾰족한 끝이 아래로
+    fxAdd(beam, 1500, function (o, u) {
+      var on = clamp((u - 0.4) / 0.15, 0, 1) * (1 - clamp((u - 0.8) / 0.2, 0, 1));
+      o.material.opacity = 0.34 * on;
+      o.scale.set(1 + Math.sin(u * 20) * 0.05, 1, 1 + Math.sin(u * 20) * 0.05);
+    });
+    burst(secretTop.x, secretTop.y, secretTop.z, { n: 30, colors: [0xffe6a8, 0xffffff, 0xd9b8ff], min: 0.4, max: 2.0, life: 900, up: 0.8, grav: -0.5, s0: 0.3 });
+    for (var k = 0; k < 90; k++) {
+      var a = rnd(0, TAU), r = rnd(0.3, 3.2);
+      spawnParticle(c.x + Math.cos(a) * r, rnd(0.3, 1.8), c.z + Math.sin(a) * r, {
         vx: Math.cos(a + 1.2) * 0.6, vy: rnd(0.5, 2.0), vz: Math.sin(a + 1.2) * 0.6,
-        life: rnd(700, 1400), grav: 0.2, drag: 0.99, s0: rnd(0.06, 0.17),
+        life: rnd(700, 1400), grav: 0.2, drag: 0.99, s0: rnd(0.06, 0.16),
         color: colorPick([0xffe6a8, 0xffffff, 0xffc85a, 0xd9b8ff])
       });
     }
-    lightFlash(0xffd27a, 3.6, 1100, new THREE.Vector3(0, 2.4, 0.2));
-    // 부엉이가 탁자 위를 가로질러 날아간다
-    var owl = owlMesh();
-    var start = new THREE.Vector3(-5.4, 2.4, -1.4), end = new THREE.Vector3(5.6, 2.1, 0.6);
-    fxAdd(owl, 1300, function (o, u) {
-      var e = u;
-      o.position.lerpVectors(start, end, e);
-      o.position.y += Math.sin(e * PI * 2) * 0.35;
-      o.rotation.y = -0.3;
-      o.children.forEach(function (ch) {
-        if (ch.name === 'wing') ch.rotation.z = Math.sin(u * 70) * 0.5;
-      });
-      if (u > 1) o.visible = false;
-    });
+    lightFlash(0xffd27a, 6, 1200, new THREE.Vector3(0, 2.4, 0.2));
   }
+
+  /* ---------- 5. 번개 폭풍 — 먹구름 아래로 번개 기둥이 쏟아진다 ---------- */
 
   function fxBolt(me, foe) {
     var to = impactPoint(foe);
     var col = SPELL_FX[5];
-    shake(0.4, 900);
+    shake(0.42, 1000);
+    // 소용돌이치는 먹구름
+    var clouds = new THREE.Group();
+    for (var i = 0; i < 6; i++) {
+      var cl = cloudMesh(colorPick([0x2a2440, 0x3a2f58, 0x1e1a30]), rnd(0.9, 1.4), 0x5a4a9a, 0.72);
+      var a = (i / 6) * TAU;
+      cl.position.set(Math.cos(a) * 2.4, 4.2 + Math.sin(a * 2) * 0.25, Math.sin(a) * 1.8 - 1.0);
+      clouds.add(cl);
+    }
+    fxAdd(clouds, 1600, function (o, u) {
+      o.rotation.y += 0.012;
+      o.position.y = Math.sin(u * PI) * 0.3;
+      o.children.forEach(function (ch) {
+        ch.children.forEach(function (p) { p.material.opacity = 0.72 * Math.sin(Math.min(1, u * 1.5) * PI * 0.7); });
+      });
+      o.scale.setScalar(0.85 + u * 0.35);
+    });
+    screenTint(0xc8e4ff, 0.5, 260, 0.2);
+    // 번개 기둥이 연달아 내리꽂힌다
     var n = 0;
-    var storm = fxAdd(new THREE.Object3D(), 1400, function (o, u) {
-      var marks = [0.02, 0.28, 0.52, 0.76];
+    var marks = [0.03, 0.24, 0.45, 0.65, 0.85];
+    fxAdd(new THREE.Object3D(), 1600, function (o, u) {
       while (n < marks.length && u >= marks[n]) {
         n++;
-        boltStrike(to.x + rnd(-1.5, 1.5), to.z + rnd(-0.3, 0.5), col, rnd(6, 8.5));
-        if (n === 1) {
-          ringWave(to.x, to.z, 0x8fdcff, 0.4, 4.6, 700);
-          lightFlash(0x8fdcff, 18, 380, new THREE.Vector3(to.x, 2.6, to.z));
+        var bx = to.x + rnd(-1.8, 1.8), bz = to.z + rnd(-0.6, 0.6);
+        boltStrike(bx, bz, col, rnd(6.4, 9));
+        for (var q = 0; q < 2; q++) {
+          var fx2 = RND_SIGN();
+          boltStrike(bx + fx2 * rnd(0.4, 1.1), bz + rnd(-0.4, 0.4), col, rnd(5, 7.5));
         }
-        shake(n === marks.length ? 0.5 : 0.25, 480);
-        if (n === 1) burst(to.x, to.y, to.z, { n: 40, colors: [0xffffff, 0x8fdcff, 0x4aa8ff], min: 1, max: 4.4, life: 700, up: 1.2, s0: 0.5, s1: 0.1 });
+        if (n === 1) {
+          lightFlash(0x8fdcff, 20, 420, new THREE.Vector3(to.x, 2.6, to.z));
+          shake(0.55, 520);
+        } else {
+          lightFlash(0x8fdcff, 12, 260, new THREE.Vector3(to.x, 2.4, to.z));
+          shake(0.3, 320);
+        }
+        ringWave(bx, bz, 0x8fdcff, 0.3, 4.4, 620);
+        burst(bx, 0.35, bz, { n: 26, colors: [0xffffff, 0x8fdcff, 0x4aa8ff], min: 0.8, max: 3.6, life: 620, up: 1.2, s0: 0.4, s1: 0.08 });
       }
     }, false);
   }
 
+  function RND_SIGN() { return Math.random() < 0.5 ? -1 : 1; }
+
+  /* ---------- 6. 눈보라 폭풍 — 화면을 덮는 눈보라와 얼음 기둥 ---------- */
+
   function fxBlizzard(me, foe) {
     var to = impactPoint(foe);
     var col = SPELL_FX[6];
-    shake(0.18, 800);
-    ringWave(to.x, to.z, 0xbfeaff, 0.4, 4.2, 1000);
-    lightFlash(0xbfeaff, 10, 1000, new THREE.Vector3(to.x, 2.6, to.z));
-    for (var i = 0; i < 30; i++) {
-      iceShard(to.x + rnd(-2.8, 2.8), rnd(0.6, 3.0), to.z + rnd(-1.4, 1.4), colorPick([0xbfeaff, 0xffffff, 0x9fd8ff]));
+    shake(0.22, 1000);
+    coldShift(2400);
+    screenTint(0xbfe6ff, 0.3, 2400, 0.3);
+    // 온 탁자를 감싸는 눈보라
+    snowSwarm(2600);
+    ringWave(to.x, to.z, 0xbfeaff, 0.4, 5.0, 1100);
+    ringWave(to.x, to.z, 0xe8f7ff, 0.3, 3.2, 800, 0.2);
+    lightFlash(0xbfeaff, 14, 1400, new THREE.Vector3(to.x, 2.8, to.z));
+    // 상대 돌 주변으로 솟는 얼음 기둥
+    icePillars(FOE_Z + 0.35, 2200);
+    icePillars(0.6, 2200);
+    // 얼음 결정 파편이 화면을 가로질러 휘몰아친다
+    for (var i = 0; i < 40; i++) {
+      iceShard(rnd(-4.2, 4.2), rnd(0.4, 3.4), rnd(-3.4, 2.4), colorPick([0xbfeaff, 0xffffff, 0x9fd8ff]));
     }
-    for (var k = 0; k < 130; k++) {
-      spawnParticle(rnd(-4.8, 4.8), rnd(2.6, 4.8), rnd(-4.6, 3.4), {
-        vx: rnd(-1.6, 1.6), vy: rnd(-2.8, -0.8), vz: rnd(-1.6, 1.6),
-        life: rnd(900, 1600), grav: -0.9, drag: 0.995, s0: rnd(0.16, 0.34),
+    for (var k = 0; k < 320; k++) {
+      spawnParticle(rnd(-5.0, 5.0), rnd(3.0, 5.2), rnd(-4.8, 3.6), {
+        vx: rnd(-2.2, 2.2), vy: rnd(-3.4, -1.0), vz: rnd(-2.2, 2.2),
+        life: rnd(1000, 1900), grav: -1.0, drag: 0.995, s0: rnd(0.22, 0.46),
         color: colorPick([0xffffff, 0xcdefff, 0x9fd8ff])
       });
     }
     // 휘몰아치는 서리 안개
-    for (var q = 0; q < 24; q++) {
-      spawnParticle(to.x + rnd(-2.6, 2.6), rnd(0.8, 2.2), to.z + rnd(-1.2, 1.2), {
-        vx: rnd(-1.2, 1.2), vy: rnd(0.1, 0.9), vz: rnd(-1.2, 1.2),
-        life: rnd(900, 1500), grav: 0.1, drag: 0.97, s0: rnd(1.0, 1.7), s1: rnd(1.6, 2.2), a: 0.42,
+    for (var q = 0; q < 26; q++) {
+      spawnParticle(rnd(-3.4, 3.4), rnd(0.8, 2.4), rnd(-3.0, 2.0), {
+        vx: rnd(-1.4, 1.4), vy: rnd(0.1, 0.9), vz: rnd(-1.4, 1.4),
+        life: rnd(1000, 1700), grav: 0.1, drag: 0.97, s0: rnd(1.0, 1.8), s1: rnd(1.6, 2.4), a: 0.4,
         color: colorPick([0xdfefff, 0xbfe6ff])
       });
     }
-    for (var j = 0; j < 36; j++) {
-      var a = rnd(0, TAU), r = rnd(0.6, 2.6);
+    for (var j = 0; j < 40; j++) {
+      var a = rnd(0, TAU), r = rnd(0.6, 2.8);
       spawnParticle(to.x + Math.cos(a) * r, to.y + rnd(-0.6, 0.6), to.z + Math.sin(a) * r, {
-        vx: Math.cos(a + PI / 2) * rnd(1.2, 2.6), vy: rnd(0.2, 1.4), vz: Math.sin(a + PI / 2) * rnd(1.2, 2.6),
-        life: rnd(600, 1200), grav: -0.6, drag: 0.985, s0: rnd(0.2, 0.36),
+        vx: Math.cos(a + PI / 2) * rnd(1.4, 3.0), vy: rnd(0.2, 1.4), vz: Math.sin(a + PI / 2) * rnd(1.4, 3.0),
+        life: rnd(700, 1300), grav: -0.6, drag: 0.985, s0: rnd(0.2, 0.38),
         color: colorPick([0xffffff, 0xbfeaff])
       });
     }
   }
 
+  /* ---------- 7. 불덩이 작렬 — 하늘에서 메테오가 내리꽂힌다 ---------- */
+
   function fxFireball(me, foe) {
-    var from = seatPoint(me), to = impactPoint(foe);
-    shake(0.12, 500);
-    ringWave(from.x, from.z + 0.2, 0xffa040, 0.2, 1.9, 420, 0.5);
-    burst(from.x, from.y, from.z, { n: 30, colors: [0xffc46a, 0xff8a2a], min: 0.4, max: 2.2, life: 560, s0: 0.4 });
-    projectile(from, to, 0xff8a2a, 1.8, 640, function () {
-      shake(0.5, 900);
-      burst(to.x, to.y, to.z, { n: 100, colors: [0xffd27a, 0xff8a2a, 0xff4a1a, 0xffffff], min: 1.6, max: 6.2, life: 1300, up: 1.2, grav: -2.6, s0: 0.85, s1: 0.14 });
-      ringWave(to.x, to.z, 0xff9a3a, 0.3, 7.6, 950);
-      ringWave(to.x, to.z, 0xfff0c0, 0.2, 4.4, 700, 0.2);
-      sphereFlash(to.x, to.y, to.z, 0xffb060, 2.4, 750);
-      lightFlash(0xff7a2a, 18, 950, new THREE.Vector3(to.x, 2.4, to.z));
-      for (var i = 0; i < 10; i++) {
-        var smoke = new THREE.Mesh(new THREE.SphereGeometry(rnd(0.3, 0.6), 10, 8), new THREE.MeshBasicMaterial({
-          color: 0x3a3040, transparent: true, opacity: 0.35, depthWrite: false
-        }));
-        smoke.position.set(to.x + rnd(-1, 1), to.y + rnd(-0.2, 0.6), to.z + rnd(-0.5, 0.7));
-        fxAdd(smoke, rnd(900, 1400), function (o, u) {
-          o.position.y += 0.006;
-          o.scale.setScalar(1 + u * 1.8);
-          o.material.opacity = 0.35 * (1 - u);
-        });
+    var to = impactPoint(foe);
+    to.y = 0.9;
+    // 손끝에서 불씨가 모이고, 곧 하늘에서 메테오가 떨어진다
+    var from = seatPoint(me);
+    ringWave(from.x, from.z + 0.2, 0xffa040, 0.2, 1.9, 420, 0.6);
+    burst(from.x, from.y, from.z, { n: 26, colors: [0xffc46a, 0xff8a2a], min: 0.4, max: 2.2, life: 600, s0: 0.4 });
+    fxAdd(new THREE.Object3D(), 1900, function (o, u) {
+      if (u > 0.16 && !o.userData.go) {
+        o.userData.go = true;
+        meteorStrike(me, foe, { to: to, dur: 620 });
       }
-    });
+    }, false);
   }
+
+  /* ---------- 8. magic 물약 — 유리 플라스크가 보글거린다 ---------- */
 
   function fxPotion(me) {
     var c = seatFloor(me);
-    var col = SPELL_FX[8];
-    ringWave(c.x, c.z, 0xff8ad8, 0.3, 2.4, 800);
-    ringWave(c.x, c.z, 0x8cf7c4, 0.2, 1.4, 600, 0.2);
-    lightFlash(0xff8ad8, 3.2, 900, new THREE.Vector3(c.x, 1.4, c.z));
-    for (var i = 0; i < 9; i++) {
-      var b = bubbleMesh(colorPick([0xff8ad8, 0x8cf7c4, 0xd9b8ff]), rnd(0.09, 0.22));
-      b.position.set(c.x + rnd(-1.4, 1.4), rnd(0.2, 0.6), c.z + rnd(-0.8, 0.8));
-      fxAdd(b, rnd(900, 1500), function (o, u) {
-        o.position.y = 0.3 + u * 2.6;
-        o.rotation.y += 0.06;
-        o.material.opacity = 0.42 * (1 - u);
-      });
+    ringWave(c.x, c.z, 0xff8ad8, 0.3, 2.6, 900);
+    ringWave(c.x, c.z, 0x9ef0c4, 0.2, 1.5, 650, 0.2);
+    lightFlash(0xff9ad8, 6, 1200, new THREE.Vector3(c.x, 1.6, c.z));
+    // 플라스크가 나타나 둥실 떠오른다
+    var flask = flaskMesh();
+    flask.position.set(c.x, 0.35, c.z - 0.1);
+    fxAdd(flask, 1700, function (o, u) {
+      var pop = clamp(u / 0.12, 0, 1);
+      var burstAt = clamp((u - 0.62) / 0.12, 0, 1);
+      var e = 1 - Math.pow(1 - pop, 2);
+      o.scale.setScalar(Math.max(0.01, e * (1 + burstAt * 0.35)));
+      o.position.y = 0.35 + Math.min(0.9, u * 1.6) - burstAt * 0.2;
+      o.rotation.y = Math.sin(u * 7) * 0.4;
+      o.rotation.z = Math.sin(u * 5) * 0.12;
+      o.visible = burstAt < 0.99;
+      var liquid = o.userData.liquid;
+      if (liquid) liquid.material.opacity = 0.85 * (1 - burstAt) * (0.7 + Math.sin(u * 40) * 0.3);
+      if (burstAt > 0 && !o.userData.popped) {
+        o.userData.popped = true;
+        // 터지며 거품과 회복 오라
+        for (var i = 0; i < 40; i++) {
+          spawnParticle(o.position.x + rnd(-0.3, 0.3), o.position.y + rnd(-0.1, 0.3), o.position.z + rnd(-0.3, 0.3), {
+            vx: rnd(-2.2, 2.2), vy: rnd(0.8, 3.4), vz: rnd(-2.2, 2.2),
+            life: rnd(600, 1300), grav: -1.2, drag: 0.95, s0: rnd(0.2, 0.5), s1: 0.1,
+            color: colorPick([0xff9ecf, 0xd8ffe8, 0xfff0b0])
+          });
+        }
+        ringWave(c.x, c.z, 0xff8ad8, 0.3, 3.2, 800);
+        burst(c.x, 1.0, c.z, { n: 30, colors: [0xff9ecf, 0xd8ffe8], min: 0.6, max: 2.6, life: 900, s0: 0.4 });
+      }
+    });
+    // 보글보글 올라오는 거품
+    for (var i = 0; i < 12; i++) {
+      (function (k) {
+        var b = bubbleMesh(colorPick([0xff8ad8, 0x9ef0c4, 0xd9b8ff]), rnd(0.08, 0.2));
+        b.position.set(c.x + rnd(-0.9, 0.9), 0.3, c.z + rnd(-0.5, 0.5));
+        var delay = k * 0.05;
+        fxAdd(b, 1600, function (o, u) {
+          var on = clamp((u - delay) / 0.15, 0, 1);
+          o.position.y = 0.3 + u * 2.5;
+          o.position.x += Math.sin(u * 9 + k) * 0.004;
+          o.rotation.y += 0.06;
+          o.material.opacity = 0.45 * on * (1 - u);
+          o.scale.setScalar(0.6 + Math.min(1, u * 2) * 0.6);
+        });
+      })(i);
     }
-    for (var k = 0; k < 6; k++) {
-      var heart = heartMesh(colorPick([0xff9ecf, 0x8cf7c4]));
-      heart.position.set(c.x + rnd(-1.2, 1.2), 0.5, c.z + rnd(-0.7, 0.7));
-      fxAdd(heart, 1400, function (o, u) {
-        o.position.y = 0.5 + u * 2.4;
-        o.rotation.y += 0.04;
-        o.material.opacity = 0.95 * (1 - u);
-      });
-    }
-    for (var j = 0; j < 90; j++) {
-      var a = rnd(0, TAU), r = rnd(0.2, 2.2);
+    // 회복 오라와 하트
+    for (var s = 0; s < 70; s++) {
+      var a = rnd(0, TAU), r = rnd(0.2, 2.0);
       spawnParticle(c.x + Math.cos(a) * r, rnd(0.2, 0.8), c.z + Math.sin(a) * r, {
         vx: Math.cos(a + PI / 2) * 0.5, vy: rnd(0.8, 2.4), vz: Math.sin(a + PI / 2) * 0.5,
-        life: rnd(700, 1400), grav: -1.1, drag: 0.99, s0: rnd(0.06, 0.16),
+        life: rnd(800, 1500), grav: -1.1, drag: 0.99, s0: rnd(0.06, 0.16),
         color: colorPick([0xff9ecf, 0xd8ffe8, 0xfff0b0])
+      });
+    }
+    for (var h = 0; h < 4; h++) {
+      var heart = heartMesh(colorPick([0xff9ecf, 0x9ef0c4]));
+      heart.position.set(c.x + rnd(-1.1, 1.1), 0.5, c.z + rnd(-0.6, 0.6));
+      fxAdd(heart, 1500, function (o, u) {
+        o.position.y = 0.5 + u * 2.3;
+        o.rotation.y += 0.04;
+        o.material.opacity = 0.95 * (1 - u);
       });
     }
   }

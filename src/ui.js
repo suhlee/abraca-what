@@ -1223,7 +1223,7 @@
     if (ev.kind === 'blocked') return;
     showStage(stageRemoteResult(ev));
     react(ev);
-    await sleep(1050);
+    await sleep(1900);
     hideStage();
     lastLine = lineFor(ev);
     paint();
@@ -1285,7 +1285,8 @@
     paint();
     showStage(stageResult(ev));
     react(ev);
-    await sleep(ev.roll !== null && ev.roll !== undefined ? 760 : 620);
+    await sleep(ev.roll !== null && ev.roll !== undefined ? 700 : 620);
+    await sleep(1200);
     hideStage();
     lastSlot = null;
     busy = false;
@@ -1404,8 +1405,9 @@
     lastSlot = ev.stone || null;
     paint();
     showStage(stageResult(ev));
-    react(ev);
-    await sleep(ev.roll !== null ? 760 : 620);
+    react(ev);                  // 연출은 카드 뒤에서 계속 된다
+    await sleep(ev.roll !== null ? 700 : 620);
+    await sleep(1200);          // 연출(2.2~2.6초)을 충분히 본 뒤에 넘어간다
     hideStage();
     lastSlot = null;
     busy = false;
@@ -1462,7 +1464,8 @@
       paint();
       showStage(stageResult(ev));
       react(ev);
-      await sleep(ev.roll !== null ? 780 : 660);
+      await sleep(ev.roll !== null ? 700 : 620);
+      await sleep(1200);
       hideStage();
       lastSlot = null;
       paint();
