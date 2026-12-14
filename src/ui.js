@@ -332,7 +332,17 @@
     var D = three3d();
     if (!D || !D.available) return false;
     if (opts.d3 === false) return false;
-    try { return !!D.available(); } catch (e) { return false; }
+    try { return !!D.available() && !(D.failed && D.failed()); } catch (e) { return false; }
+  }
+
+  // 3D 를 못 여는 기기(아이폰 WebView 등)에서는 오류 화면 대신 2.5D 판으로 내려간다
+  var fellBack = false;
+  function fallbackTo2d() {
+    if (fellBack) return;
+    fellBack = true;
+    opts.d3 = false;
+    savePref('d3', '0');
+    try { paint(); } catch (e) {}
   }
 
   // 그려 둔 화면의 .scene-slot 안에 3D 캔버스를 앉히고 판을 넘긴다
@@ -342,7 +352,9 @@
     var slot = null;
     try { slot = app.querySelector ? app.querySelector('.scene-slot') : null; } catch (e) { slot = null; }
     if (!slot) { try { D.detach(); } catch (e) {} return; }
-    if (!D.attach(slot)) return;
+    var ok = false;
+    try { ok = !!D.attach(slot); } catch (e) { ok = false; }
+    if (!ok) { fallbackTo2d(); return; }
     try {
       D.setGame(S, {
         viewer: viewer(), hl: lastSlot, peek: peekFace, flip: flipMine,
@@ -1599,6 +1611,7 @@
         break;
       case 'view':
         opts.d3 = opts.d3 === false;
+        fellBack = false;
         savePref('d3', opts.d3 ? '1' : '0');
         sfx('tap');
         paint();
@@ -1732,6 +1745,10 @@
       D.onPick(function (kind, n) {
         if (kind === 'slot') handle('slot', { n: String(n) });
       });
+    }
+    // GPU 컨텍스트를 잃으면(백그라운드·메모리 부족) 2.5D 판으로 내려간다
+    if (D) {
+      try { D.onLost = function () { fallbackTo2d(); }; } catch (e) {}
     }
     paint();
   }

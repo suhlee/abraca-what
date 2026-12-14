@@ -1469,6 +1469,8 @@ h1.title {
     api.tileScreen = function () { return null; };
     api.hitTest = function () { return null; };
     api.stats = function () { return { ok: false, webgl: false, why: 'three 없음' }; };
+    api.failed = function () { return false; };
+    api.setQuality = no;
     return;
   }
 
@@ -1505,6 +1507,7 @@ h1.title {
   var circleMesh = null, fxGroup = null;
   var dieGroup = null, dieMesh = null;
   var ready = false, failed = null, booted = false;
+  var failedHard = false;   // 이 기기에서는 WebGL 자체를 못 연다
   var webgl = null;
   var raf = 0, running = false, frames = 0, lastT = 0;
   var viewer = 0, lastSig = '';
@@ -1534,7 +1537,7 @@ h1.title {
     return webgl;
   }
 
-  api.available = function () { return webglSupported(); };
+  api.available = function () { return failedHard ? false : webglSupported(); };
   api.ready = function () { return ready; };
 
   /* ---------- 그림 재료(캔버스 텍스처) ---------- */
@@ -1547,7 +1550,7 @@ h1.title {
   function mkTex(c, rep) {
     var t = new THREE.CanvasTexture(c);
     t.encoding = THREE.sRGBEncoding;
-    t.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 1;
+    try { t.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 1; } catch (e) { t.anisotropy = 1; }
     if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
     t.needsUpdate = true;
     return t;
@@ -1907,7 +1910,32 @@ h1.title {
     canvas = root.document.createElement('canvas');
     canvas.className = 'scene-canvas';
     canvas.setAttribute('aria-label', '3D 마법 탁자');
-    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    // 아이폰 미니앱 WebView 처럼 WebGL 이 까다로운 곳을 위해 가벼운 옵션부터
+    // 차례로 시도한다. 모두 실패하면 3D 를 포기하고 2.5D 판으로 내려간다(오류 화면 없음).
+    var tries = [
+      { antialias: true, alpha: true, powerPreference: 'default', preserveDrawingBuffer: false },
+      { antialias: false, alpha: true, powerPreference: 'default', preserveDrawingBuffer: false },
+      { antialias: false, alpha: false, powerPreference: 'default', preserveDrawingBuffer: false, stencil: false }
+    ];
+    var lastErr = null;
+    for (var t = 0; t < tries.length && !renderer; t++) {
+      var c = root.document.createElement('canvas');
+      c.className = 'scene-canvas';
+      c.setAttribute('aria-label', '3D 마법 탁자');
+      try {
+        var opt = tries[t];
+        opt.canvas = c;
+        renderer = new THREE.WebGLRenderer(opt);
+        canvas = c;
+      } catch (e) {
+        lastErr = e;
+        renderer = null;
+      }
+    }
+    if (!renderer) {
+      failedHard = true;
+      throw new Error('WebGLRenderer 를 열 수 없어요: ' + (lastErr && lastErr.message ? lastErr.message : lastErr));
+    }
     // 소프트웨어 렌더러(SwiftShader·llvmpipe)면 그림자를 끄고 해상도를 낮춘다 — 느린 기기 배려
     var softGL = false;
     try {
@@ -1917,13 +1945,24 @@ h1.title {
       softGL = /swiftshader|llvmpipe|software|basic render/i.test(rname);
     } catch (e) { softGL = false; }
     api._soft = softGL;
-    renderer.setPixelRatio(pixelScale || Math.min(root.devicePixelRatio || 1, softGL ? 1 : 1.75));
-    renderer.outputEncoding = THREE.sRGBEncoding;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
-    renderer.shadowMap.enabled = !softGL;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.setClearAlpha(0);
+    try {
+      renderer.setPixelRatio(pixelScale || Math.min(root.devicePixelRatio || 1, softGL ? 1 : 1.75));
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      renderer.shadowMap.enabled = !softGL;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.setClearAlpha(0);
+    } catch (e) { /* 그림자·톤매핑이 막히는 WebView 면 그냥 기본으로 */ }
+
+    // 컨텍스트를 읽어 버리면 3D 를 접고 2D 판으로 넘긴다
+    canvas.addEventListener('webglcontextlost', function (ev) {
+      try { if (ev && ev.preventDefault) ev.preventDefault(); } catch (e) {}
+      failedHard = true;
+      ready = false;
+      stop();
+      if (api.onLost) { try { api.onLost(); } catch (e) {} }
+    }, false);
 
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera(38, 1, 0.5, 120);
@@ -2862,7 +2901,7 @@ h1.title {
   function meteorStrike(me, foe, opt) {
     opt = opt || {};
     var to = opt.to || new THREE.Vector3(0, 0.55, -1.1);
-    var from = new THREE.Vector3(-5.6, 9.8, -6.6);
+    var from = new THREE.Vector3(-3.2, 3.9, -4.2);   // 화면 안에서 보이는 하늘
     var core = new THREE.Mesh(new THREE.SphereGeometry(0.52, 20, 16), new THREE.MeshBasicMaterial({ map: lavaTexture() }));
     var shell = new THREE.Mesh(new THREE.SphereGeometry(0.92, 18, 14), fxMat(0xff7a2a, 0.6));
     var halo = new THREE.Mesh(new THREE.SphereGeometry(1.9, 16, 12), fxMat(0xff3a0a, 0.16));
@@ -2871,6 +2910,8 @@ h1.title {
     var dur = opt.dur || 640;
     var hit = false;
     shake(0.12, 300);
+    // 떨어지기 전, 하늘이 먼저 붉게 달아오른다
+    lightFlash(0xff6a2a, 8, 520, new THREE.Vector3(from.x * 0.5, 3.6, from.z * 0.5));
     fxAdd(core, dur, function (o, u) {
       var e = Math.pow(u, 1.55);                  // 점점 빨라진다
       o.position.set(
@@ -3776,9 +3817,10 @@ h1.title {
   /* ---------- 붙이기 · 떼기 ---------- */
 
   api.attach = function (el) {
-    if (!el || !webglSupported()) return false;
+    if (!el || failedHard || !webglSupported()) return false;
     try {
       if (!booted) init();
+      if (!renderer) return false;
       slotEl = el;
       if (canvas.parentNode !== el) el.appendChild(canvas);
       canvas.style.width = '100%';
@@ -3789,6 +3831,9 @@ h1.title {
       return true;
     } catch (e) {
       failed = String(e);
+      failedHard = true;
+      ready = false;
+      stop();
       return false;
     }
   };
@@ -3986,6 +4031,8 @@ h1.title {
     var col = (n - 1) % 4, row = (n - 1) < 4 ? 0 : 1;
     try { return project(new THREE.Vector3(ROW_X[col], 0.4, BOARD_Z[row])); } catch (e) { return null; }
   };
+
+  api.failed = function () { return failedHard; };
 
   api.stats = function () {
     var meshes = 0;
@@ -5652,7 +5699,17 @@ h1.title {
     var D = three3d();
     if (!D || !D.available) return false;
     if (opts.d3 === false) return false;
-    try { return !!D.available(); } catch (e) { return false; }
+    try { return !!D.available() && !(D.failed && D.failed()); } catch (e) { return false; }
+  }
+
+  // 3D 를 못 여는 기기(아이폰 WebView 등)에서는 오류 화면 대신 2.5D 판으로 내려간다
+  var fellBack = false;
+  function fallbackTo2d() {
+    if (fellBack) return;
+    fellBack = true;
+    opts.d3 = false;
+    savePref('d3', '0');
+    try { paint(); } catch (e) {}
   }
 
   // 그려 둔 화면의 .scene-slot 안에 3D 캔버스를 앉히고 판을 넘긴다
@@ -5662,7 +5719,9 @@ h1.title {
     var slot = null;
     try { slot = app.querySelector ? app.querySelector('.scene-slot') : null; } catch (e) { slot = null; }
     if (!slot) { try { D.detach(); } catch (e) {} return; }
-    if (!D.attach(slot)) return;
+    var ok = false;
+    try { ok = !!D.attach(slot); } catch (e) { ok = false; }
+    if (!ok) { fallbackTo2d(); return; }
     try {
       D.setGame(S, {
         viewer: viewer(), hl: lastSlot, peek: peekFace, flip: flipMine,
@@ -6919,6 +6978,7 @@ h1.title {
         break;
       case 'view':
         opts.d3 = opts.d3 === false;
+        fellBack = false;
         savePref('d3', opts.d3 ? '1' : '0');
         sfx('tap');
         paint();
@@ -7052,6 +7112,10 @@ h1.title {
       D.onPick(function (kind, n) {
         if (kind === 'slot') handle('slot', { n: String(n) });
       });
+    }
+    // GPU 컨텍스트를 잃으면(백그라운드·메모리 부족) 2.5D 판으로 내려간다
+    if (D) {
+      try { D.onLost = function () { fallbackTo2d(); }; } catch (e) {}
     }
     paint();
   }
