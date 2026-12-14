@@ -70,7 +70,7 @@ function panelHTML(cls) {
     throw new Error('앱이 그려지지 않음. errors=' + pageErrors.join('|') + ' console=' + consoleErrors.join('|'));
   }
   ok(appText().indexOf('아브라카왓') >= 0, 'start: 제목');
-  ok(all('[data-act="mode"]').length === 2, 'start: 모드 카드 2개');
+  ok(all('[data-act="mode"]').length === 3, 'start: 모드 카드 3개(원격 포함)');
 
   // 이름 입력
   const name0 = $('input[data-name="0"]');
@@ -201,7 +201,7 @@ function panelHTML(cls) {
   clickAct('home');
   await tick(5);
   ok(state() === null, 'home: 처음 화면으로');
-  ok(all('[data-act="mode"]').length === 2, 'home: 시작 화면 복귀');
+  ok(all('[data-act="mode"]').length === 3, 'home: 시작 화면 복귀');
 
   /* ---- AI 모드 ---- */
   const aiCard = $('[data-act="mode"][data-mode="ai"]');

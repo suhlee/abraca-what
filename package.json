@@ -5,7 +5,11 @@
   "description": "아브라카왓(Abraca...what?) 2인용 추리 보드게임 — 폰 한 대로 하는 패스 앤 플레이 + AI 대결",
   "scripts": {
     "build": "python3 build.py",
-    "test": "python3 test/run_tests.py && python3 test/run_ui_tests.py && node test/e2e.test.js"
+    "sounds": "python3 tools/make_sounds.py && python3 tools/make_bgm.py",
+    "test": "python3 test/run_tests.py && python3 test/run_ui_tests.py && python3 test/test_sounds.py && python3 test/test_backend.py",
+    "test:browser": "python3 test/e2e_browser.py",
+    "test:remote": "python3 test/e2e_remote.py",
+    "serve": "python3 test/remote_harness.py"
   },
   "devDependencies": {
     "jsdom": "^22.1.0"

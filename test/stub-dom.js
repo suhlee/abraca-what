@@ -57,6 +57,31 @@
   g.setTimeout = function (fn, ms) { return 1; };
   g.clearTimeout = function () {};
   g.__store = store;
+
+  /* 가짜 <audio> — 어떤 소리를 언제 재생했는지 기록한다 */
+  g.__played = [];
+  function FakeAudio(src) {
+    this.src = src || '';
+    this.preload = '';
+    this.volume = 1;
+    this.muted = false;
+    this.currentTime = 0;
+    this.paused = true;
+    this.played = 0;
+  }
+  FakeAudio.prototype.play = function () {
+    this.paused = false;
+    this.played++;
+    g.__played.push(String(this.src).replace(/^.*\//, ''));
+    var done = { then: function (ok) { try { if (ok) ok(); } catch (e) {} return done; }, 'catch': function () { return done; } };
+    return done;
+  };
+  FakeAudio.prototype.pause = function () { this.paused = true; };
+  FakeAudio.prototype.setAttribute = function () {};
+  g.Audio = FakeAudio;
+
+  g.matchMedia = function () { return { matches: false, addListener: function () {}, removeListener: function () {} }; };
+
   g.window = g;
   g.self = g;
   g.navigator = { userAgent: 'test' };

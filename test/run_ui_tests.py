@@ -8,7 +8,7 @@ import quickjs
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ctx = quickjs.Context()
-for name in ("test/stub-dom.js", "src/game-engine.js", "src/ui.js", "test/tests-ui.js"):
+for name in ("test/stub-dom.js", "src/game-engine.js", "src/vfx.js", "src/ui.js", "test/tests-ui.js"):
     ctx.eval((ROOT / name).read_text(encoding="utf-8"))
     ctx.eval("var module = undefined;")
 data = json.loads(ctx.eval("__RESULT"))

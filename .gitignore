@@ -3,3 +3,6 @@ package-lock.json
 __pycache__/
 *.pyc
 .DS_Store
+abraca.sqlite3
+abraca.sqlite3-*
+.mini-apps/

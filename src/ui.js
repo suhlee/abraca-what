@@ -14,12 +14,13 @@
   var lastSlot = null;
   var lastLine = '';
   var waver = null;
-  var actx = null;
+  var roundSfxRound = -1;
 
   var opts = {
     mode: '2p',
     easy: true,
     sound: true,
+    bgm: true,
     hint: false,
     names: ['아빠', '승민']
   };
@@ -31,9 +32,10 @@
   }
   function loadPrefs() {
     try {
-      var m = localStorage.getItem('abq.mode'); if (m === '2p' || m === 'ai') opts.mode = m;
+      var m = localStorage.getItem('abq.mode'); if (m === '2p' || m === 'ai' || m === 'remote') opts.mode = m;
       var e = localStorage.getItem('abq.easy'); if (e !== null) opts.easy = e !== '0';
       var sd = localStorage.getItem('abq.sound'); if (sd !== null) opts.sound = sd !== '0';
+      var bg = localStorage.getItem('abq.bgm'); if (bg !== null) opts.bgm = bg !== '0';
       var h = localStorage.getItem('abq.hint'); if (h !== null) opts.hint = h === '1';
       var n0 = localStorage.getItem('abq.name0'); if (n0) opts.names[0] = n0;
       var n1 = localStorage.getItem('abq.name1'); if (n1) opts.names[1] = n1;
@@ -43,6 +45,91 @@
   }
 
   /* ---------- 소리 ---------- */
+
+  // 아이폰 화면에는 AudioContext가 없다. 소리는 <audio>로 재생되는 mp3 파일로 낸다.
+  // 파일이 없거나 재생이 막히면 예전처럼 오실레이터 소리로 대신한다(되는 기기에서만).
+  var SFX_FILES = {
+    fire: 'sounds/fire.mp3',
+    shadow: 'sounds/shadow.mp3',
+    heal: 'sounds/heal.mp3',
+    owl: 'sounds/owl.mp3',
+    thunder: 'sounds/thunder.mp3',
+    blizzard: 'sounds/blizzard.mp3',
+    fail: 'sounds/fail.mp3',
+    dice: 'sounds/dice.mp3',
+    victory: 'sounds/victory.mp3',
+    click: 'sounds/click.mp3',
+    start: 'sounds/start.mp3'
+  };
+  var SPELL_SOUND = { 1: 'fire', 2: 'shadow', 3: 'heal', 4: 'owl', 5: 'thunder', 6: 'blizzard', 7: 'fire', 8: 'heal' };
+  var KIND_SOUND = {
+    tap: 'click', pick: 'click', slot: 'click', go: 'click',
+    die: 'dice', bad: 'fail', win: 'victory', start: 'start', heal: 'heal'
+  };
+
+  var pool = null;
+  var unlockState = 0;   // 0 시도 전, 1 시도 중, 2 됨
+  var actx = null;
+
+  function audioFiles() {
+    if (pool) return pool;
+    pool = {};
+    if (typeof Audio === 'undefined') return pool;
+    for (var k in SFX_FILES) {
+      try {
+        var a = new Audio(SFX_FILES[k]);
+        a.preload = 'auto';
+        a.volume = 1;
+        if (a.setAttribute) a.setAttribute('playsinline', '');
+        pool[k] = a;
+      } catch (e) { /* 이 소리만 건너뜀 */ }
+    }
+    return pool;
+  }
+
+  // 사용자가 처음 화면을 만졌을 때, 아이폰이 허락하는 그 순간에 모든 소리를
+  // 아주 작게 한 번씩 재생해 두면 그 뒤로는 언제든 소리를 낼 수 있다.
+  function unlockAudio() {
+    if (!opts.sound || unlockState === 2) return;
+    if (unlockState === 1) return;
+    unlockState = 1;
+    var files = audioFiles();
+    for (var k in files) {
+      (function (a) {
+        try {
+          a.muted = true;
+          var pr = a.play();
+          if (pr && pr.then) {
+            pr.then(function () {
+              unlockState = 2;
+              try { a.pause(); a.currentTime = 0; a.muted = false; } catch (e) {}
+            }, function () { try { a.muted = false; } catch (e) {} });
+          } else {
+            unlockState = 2;
+            try { a.pause(); a.currentTime = 0; a.muted = false; } catch (e) {}
+          }
+        } catch (e) {}
+      })(files[k]);
+    }
+    // 이번 손짓이 거절됐다면 다음 손짓에 다시 시도한다
+    setTimeout(function () { if (unlockState !== 2) unlockState = 0; }, 800);
+    startBgm();
+  }
+
+  function playFile(key) {
+    var files = audioFiles();
+    var a = files[key];
+    if (!a || typeof a.play !== 'function') return false;
+    try {
+      a.pause();
+      a.currentTime = 0;
+      a.muted = false;
+      a.volume = 1;
+      var pr = a.play();
+      if (pr && pr.catch) pr.catch(function () { toneFallback(key); });
+      return true;
+    } catch (e) { return false; }
+  }
 
   function audio() {
     try {
@@ -71,16 +158,92 @@
     } catch (e) {}
   }
 
+  // 파일을 못 쓰는 곳에서만 쓰는 대체음
+  function toneFallback(kind) {
+    if (kind === 'fire' || kind === 'thunder') { tone(90, 0.28, 'sawtooth', 0, 0.06); tone(180, 0.16, 'square', 0.02, 0.05); }
+    else if (kind === 'shadow') { tone(320, 0.3, 'sine', 0, 0.05); tone(160, 0.3, 'sine', 0.12, 0.05); }
+    else if (kind === 'heal' || kind === 'start') { tone(659, 0.1, 'sine', 0, 0.06); tone(880, 0.16, 'sine', 0.08, 0.06); }
+    else if (kind === 'owl') { tone(392, 0.2, 'sine', 0, 0.06); tone(330, 0.24, 'sine', 0.26, 0.05); }
+    else if (kind === 'blizzard') { tone(1200, 0.3, 'triangle', 0, 0.03); tone(1600, 0.3, 'triangle', 0.1, 0.03); }
+    else if (kind === 'fail' || kind === 'bad') { tone(196, 0.16, 'sawtooth', 0, 0.05); tone(147, 0.22, 'sawtooth', 0.12, 0.05); }
+    else if (kind === 'dice' || kind === 'die') { tone(180, 0.05, 'square', 0, 0.05); tone(240, 0.05, 'square', 0.08, 0.05); tone(150, 0.07, 'square', 0.16, 0.05); }
+    else if (kind === 'victory' || kind === 'win') { tone(523, 0.11, 'triangle', 0, 0.08); tone(659, 0.11, 'triangle', 0.1, 0.08); tone(784, 0.11, 'triangle', 0.2, 0.08); tone(1047, 0.3, 'triangle', 0.3, 0.09); }
+    else if (kind === 'click' || kind === 'tap' || kind === 'pick') tone(1250, 0.05, 'triangle', 0, 0.05);
+    else tone(520, 0.07, 'triangle', 0, 0.05);
+  }
+
   function sfx(kind) {
-    if (!opts.sound) return;
-    if (kind === 'tap') tone(520, 0.07, 'triangle', 0, 0.05);
-    else if (kind === 'cast') { tone(392, 0.1, 'triangle', 0, 0.07); tone(587, 0.14, 'triangle', 0.07, 0.06); }
-    else if (kind === 'die') { tone(180, 0.05, 'square', 0, 0.05); tone(240, 0.05, 'square', 0.08, 0.05); tone(150, 0.07, 'square', 0.16, 0.05); }
-    else if (kind === 'good') { tone(523, 0.12, 'sine', 0, 0.08); tone(659, 0.12, 'sine', 0.09, 0.08); tone(784, 0.2, 'sine', 0.18, 0.08); }
-    else if (kind === 'bad') { tone(196, 0.16, 'sawtooth', 0, 0.05); tone(147, 0.22, 'sawtooth', 0.12, 0.05); }
-    else if (kind === 'heal') { tone(659, 0.1, 'sine', 0, 0.06); tone(880, 0.16, 'sine', 0.08, 0.06); }
-    else if (kind === 'win') { tone(523, 0.11, 'triangle', 0, 0.08); tone(659, 0.11, 'triangle', 0.1, 0.08); tone(784, 0.11, 'triangle', 0.2, 0.08); tone(1047, 0.3, 'triangle', 0.3, 0.09); }
-    else if (kind === 'start') { tone(392, 0.1, 'triangle', 0, 0.07); tone(523, 0.1, 'triangle', 0.09, 0.07); tone(659, 0.18, 'triangle', 0.18, 0.07); }
+    if (!opts.sound || !kind) return;
+    if (SFX_FILES[kind]) { if (playFile(kind)) return; }
+    var key = KIND_SOUND[kind];
+    if (key && SFX_FILES[key]) { if (playFile(key)) return; }
+    toneFallback(key || kind);
+  }
+
+  function spellSfx(n) {
+    var key = SPELL_SOUND[n];
+    if (!key) return;
+    sfx(key);
+  }
+
+  /* ---------- 배경 음악 ---------- */
+
+  var BGM_FILE = 'sounds/bgm.mp3';
+  var BGM_VOL = 0.45;
+  var bgmEl = null;
+  var bgmFade = null;
+
+  function bgmAudio() {
+    if (bgmEl) return bgmEl;
+    if (typeof Audio === 'undefined') return null;
+    try {
+      bgmEl = new Audio(BGM_FILE);
+      bgmEl.loop = true;
+      bgmEl.preload = 'auto';
+      bgmEl.volume = 0;
+      if (bgmEl.setAttribute) bgmEl.setAttribute('playsinline', '');
+    } catch (e) { bgmEl = null; }
+    return bgmEl;
+  }
+
+  function fadeBgm(to, ms) {
+    var a = bgmAudio();
+    if (!a) return;
+    if (bgmFade) { clearInterval(bgmFade); bgmFade = null; }
+    if (typeof setInterval !== 'function') { try { a.volume = to; } catch (e) {} return; }
+    var from = a.volume || 0;
+    var t0 = Date.now();
+    bgmFade = setInterval(function () {
+      var k = Math.min(1, (Date.now() - t0) / ms);
+      try { a.volume = from + (to - from) * k; } catch (e) {}
+      if (k >= 1) { if (bgmFade) { clearInterval(bgmFade); bgmFade = null; } }
+    }, 90);
+  }
+
+  function startBgm() {
+    if (!opts.sound || !opts.bgm) return;
+    var a = bgmAudio();
+    if (!a || typeof a.play !== 'function') return;
+    try {
+      if (a.paused) {
+        a.volume = 0;
+        var pr = a.play();
+        if (pr && pr.catch) pr.catch(function () {});
+      }
+      fadeBgm(BGM_VOL, 1400);
+    } catch (e) {}
+  }
+
+  function stopBgm() {
+    var a = bgmAudio();
+    if (!a) return;
+    if (bgmFade) { clearInterval(bgmFade); bgmFade = null; }
+    try { a.pause(); } catch (e) {}
+  }
+
+  function syncBgm() {
+    if (opts.sound && opts.bgm) startBgm();
+    else stopBgm();
   }
 
   /* ---------- 도구 ---------- */
@@ -109,6 +272,7 @@
   function viewer() {
     if (!S) return 0;
     if (S.mode === 'ai') return 0;
+    if (S.mode === 'remote') return (S.you === 0 || S.you === 1) ? S.you : 0;
     return S.turn;
   }
 
@@ -119,9 +283,11 @@
   }
 
   function sleep(ms) {
+    var factor = (window.AbracaApp && window.AbracaApp.slowFactor) || 1;
+    var wait = Math.max(0, ms * factor);
     return new Promise(function (resolve) {
       var finished = false;
-      var timer = setTimeout(done, ms);
+      var timer = setTimeout(done, wait);
       function done() { if (finished) return; finished = true; waver = null; clearTimeout(timer); resolve(); }
       waver = done;
     });
@@ -141,6 +307,10 @@
     var nameFields = opts.mode === 'ai'
       ? '<div class="names" style="grid-template-columns:1fr"><label class="field"><span>내 이름</span>'
         + '<input data-name="0" value="' + esc(opts.names[0]) + '" maxlength="8" placeholder="나" autocomplete="off"></label></div>'
+      : opts.mode === 'remote'
+      ? '<div class="names" style="grid-template-columns:1fr"><label class="field"><span>내 이름</span>'
+        + '<input data-name="0" value="' + esc(opts.names[0]) + '" maxlength="8" placeholder="나" autocomplete="off"></label></div>'
+        + '<p class="remote-note">🌐 <b>⋯ → 공유 → 함께 쓰기</b> 로 상대를 초대한 뒤, 두 사람이 이 화면을 열어요.<br>서로 다른 폰에서 같은 판을 봐요.</p>'
       : '<div class="names">'
         + '<label class="field"><span>플레이어 1</span><input data-name="0" value="' + esc(opts.names[0]) + '" maxlength="8" placeholder="아빠" autocomplete="off"></label>'
         + '<label class="field"><span>플레이어 2</span><input data-name="1" value="' + esc(opts.names[1]) + '" maxlength="8" placeholder="승민" autocomplete="off"></label>'
@@ -156,14 +326,20 @@
       + '  <div class="mode-grid">'
       +      modeCard('2p', '👫', '둘이서 한 폰으로', '번갈아 하며 서로의 돌을 봐 줘요')
       +      modeCard('ai', '🥒', '피클 AI와 대결', '혼자서도 추리 연습')
+      +      modeCard('remote', '🌐', '원격 대전', '각자 폰에서 함께')
       + '  </div>'
       + nameFields
       + '  <div class="toggle-row">'
       + '    <div class="tg"><b>7살도 쉬운 규칙</b><small>켜 두면 이어서 외칠 때 숫자 순서를 안 따져요</small></div>'
       + '    <button class="switch" data-act="easy" aria-pressed="' + (opts.easy ? 'true' : 'false') + '"><span></span></button>'
       + '  </div>'
+      + '  <div class="toggle-row">'
+      + '    <div class="tg"><b>배경 음악</b><small>잔잔한 마법 음악이 흘러요</small></div>'
+      + '    <button class="switch" data-act="bgm" aria-pressed="' + (opts.bgm && opts.sound ? 'true' : 'false') + '"><span></span></button>'
+      + '  </div>'
+      + (rNotice ? '<p class="remote-note warn">' + esc(rNotice) + '</p>' : '')
       + '  <div class="stack start-actions">'
-      + '    <button class="btn primary big" data-act="start">🪄 게임 시작</button>'
+      + '    <button class="btn primary big" data-act="start">' + (opts.mode === 'remote' ? '🌐 방 들어가기' : '🪄 게임 시작') + '</button>'
       + '    <button class="btn quiet" data-act="rules">📜 규칙과 주문 8가지 보기</button>'
       + '    <p class="fineprint">돌은 36개 — 1번은 1개, 8번은 8개.<br>8점을 먼저 모으면 이겨요. 💡 버튼을 누르면 확률 힌트도 볼 수 있어요.</p>'
       + '  </div>'
@@ -179,12 +355,15 @@
     else if (S.phase === 'roundEnd') label = '판이 끝났어요';
     else label = '';
     var ai = S.mode === 'ai' && S.turn === 1 ? ' 🤖' : '';
+    var net = S.mode === 'remote' ? '<span class="roundtag net">🌐 원격</span>' : '';
     return '<div class="turnbar">'
       + '<span class="roundtag">🎴 ' + S.round + '판</span>'
+      + net
       + '<span class="turntag">' + label + ai + '</span>'
       + '<span class="icons">'
       + '<button class="icobtn' + (opts.hint ? ' on' : '') + '" data-act="hint" aria-label="추리 힌트">💡</button>'
       + '<button class="icobtn' + (opts.sound ? ' on' : '') + '" data-act="sound" aria-label="소리">' + (opts.sound ? '🔊' : '🔇') + '</button>'
+      + '<button class="icobtn' + (opts.sound && opts.bgm ? ' on' : '') + '" data-act="bgm" aria-label="배경 음악">' + (opts.bgm ? '🎶' : '🎵') + '</button>'
       + '<button class="icobtn on" data-act="rules" aria-label="규칙">📜</button>'
       + '</span>'
       + '</div>';
@@ -275,6 +454,9 @@
       return '<div class="guideline"><p>' + (lastLine ? esc(lastLine) : '잠시만요...') + '</p></div>';
     }
     if (S.turn !== v) {
+      if (S.mode === 'remote') {
+        return '<div class="guideline"><p>🌐 <b>' + esc(S.names[S.turn]) + '</b>가 외치는 중... <small style="color:var(--dim-2)">상대 폰에서 고르는 중이에요</small></p></div>';
+      }
       return '<div class="guideline"><p>🤖 <b>' + esc(S.names[S.turn]) + '</b>가 추리하는 중...</p></div>';
     }
     if (sel) {
@@ -298,6 +480,9 @@
   }
 
   function gameHTML() {
+    if (S && S.mode === 'remote' && (S.phase === 'waiting' || S.phase === 'none' || !(S.you === 0 || S.you === 1))) {
+      return waitingHTML();
+    }
     var v = viewer();
     return '<div class="screen game">'
       + turnBarHTML()
@@ -431,6 +616,12 @@
   function openRoundEnd() {
     var r = S.roundResult;
     if (!r) { return; }
+    if (roundSfxRound !== S.round) {
+      roundSfxRound = S.round;
+      sfx('victory');
+      if (window.AbracaVfx) window.AbracaVfx.cast('win', {});
+      sparkle(10);
+    }
     var w = r.winner;
     var reason = '';
     if (r.reason === 'empty') {
@@ -462,6 +653,44 @@
   }
 
   /* ---------- 연출 ---------- */
+
+  function ptOf(player) {
+    try {
+      var el = document.querySelector('[data-hp="' + player + '"]');
+      if (!el || !el.getBoundingClientRect) return null;
+      var r = el.getBoundingClientRect();
+      if (!r.width) return null;
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    } catch (e) { return null; }
+  }
+
+  // 연출이 터지는 자리: 그 사람의 돌이 놓인 패널 가운데(없으면 하트)
+  function anchorPt(player) {
+    var sels = [player === viewer() ? '.mepanel .stones' : '.foe .stones', '.mepanel', '.foe'];
+    for (var i = 0; i < sels.length; i++) {
+      try {
+        var el = document.querySelector(sels[i]);
+        if (!el || !el.getBoundingClientRect) continue;
+        var r = el.getBoundingClientRect();
+        if (!r.width) continue;
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      } catch (e) {}
+    }
+    return ptOf(player);
+  }
+
+  // 주문이 터지는 자리: 외치는 사람의 패널 → 맞는 사람의 패널
+  function castVfx(ev) {
+    var V = window.AbracaVfx;
+    if (!V || !ev) return;
+    var from = anchorPt(ev.player);
+    var to = anchorPt(1 - ev.player);
+    if (!from) from = { x: (window.innerWidth || 360) / 2, y: (window.innerHeight || 640) * 0.72 };
+    if (!to) to = { x: (window.innerWidth || 360) / 2, y: (window.innerHeight || 640) * 0.28 };
+    var opt = { from: from, to: to, power: ev.roll || 1 };
+    if (ev.kind === 'miss' || ev.kind === 'chainFail') V.cast('fail', opt);
+    else V.cast(ev.spell, opt);
+  }
 
   function showStage(html) { stage.innerHTML = html; stage.hidden = false; }
   function hideStage() { stage.hidden = true; stage.innerHTML = ''; }
@@ -572,18 +801,21 @@
   }
 
   function react(ev) {
-    if (!ev || !ev.hpDelta) return;
-    if (ev.hpDelta[0] < 0) { floatOver(0, '' + ev.hpDelta[0], false); shakeApp(); }
-    if (ev.hpDelta[1] < 0) { floatOver(1, '' + ev.hpDelta[1], false); shakeApp(); }
-    if (ev.hpDelta[0] > 0) floatOver(0, '+' + ev.hpDelta[0], true);
-    if (ev.hpDelta[1] > 0) floatOver(1, '+' + ev.hpDelta[1], true);
-    if (ev.heals && ev.heals.length) sfx('heal');
-    else if (ev.hits && ev.hits.length) sfx('bad');
-    if (ev.success) sfx('good');
-    if (ev.kind === 'miss' || ev.kind === 'chainFail') sfx('bad');
+    if (!ev) return;
+    if (ev.hpDelta) {
+      if (ev.hpDelta[0] < 0) floatOver(0, '' + ev.hpDelta[0], false);
+      if (ev.hpDelta[1] < 0) floatOver(1, '' + ev.hpDelta[1], false);
+      if (ev.hpDelta[0] > 0) floatOver(0, '+' + ev.hpDelta[0], true);
+      if (ev.hpDelta[1] > 0) floatOver(1, '+' + ev.hpDelta[1], true);
+    }
+    castVfx(ev);
+    if (ev.kind === 'miss' || ev.kind === 'chainFail') sfx('fail');
+    else if (ev.spell) spellSfx(ev.spell);
   }
 
   function shakeApp() {
+    var V = window.AbracaVfx;
+    if (V && V.shake) { V.shake('soft'); return; }
     try {
       app.classList.remove('shake');
       void app.offsetWidth;
@@ -606,6 +838,297 @@
         (function (node) { setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 950); })(s);
       }
     } catch (e) {}
+  }
+
+  /* ---------- 원격 대전 (판은 서버가 들고, 각자 자기 폰에서 본다) ---------- */
+
+  var R = null;            // 서버가 내 눈에 맞춰 준 방 상태
+  var rseq = 0;            // 마지막으로 처리한 소식 번호
+  var rTimer = null;
+  var rBusy = false;
+  var rPlaying = false;
+  var rQueue = [];
+  var rNotice = '';
+  var rRoundShown = -1;
+
+  function remoteMode() { return opts.mode === 'remote'; }
+
+  function api(method, path, body) {
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    var opt = { method: method, cache: 'no-store', headers: { 'Content-Type': 'application/json' } };
+    if (body) opt.body = JSON.stringify(body);
+    return fetch(path, opt).then(function (res) {
+      return res.json().catch(function () { return null; });
+    }).catch(function () { return null; });
+  }
+
+  // 서버가 준 방 → 화면이 쓰는 판 모양(S). 내 손만 숫자가 없고(null) 개수만 있다.
+  function buildRemoteState(room) {
+    var me = room.you;
+    var s = {
+      mode: 'remote', easy: room.easy !== false,
+      names: [ (room.seats && room.seats[0] && room.seats[0].name) || (room.names && room.names[0]) || '플레이어 1',
+               (room.seats && room.seats[1] && room.seats[1].name) || (room.names && room.names[1]) || '플레이어 2' ],
+      round: room.round || 1, hp: (room.hp || [6, 6]).slice(), vp: (room.vp || [0, 0]).slice(),
+      hand: [[], []], board: {}, secrets: [], secretsOwned: [[], []],
+      draw: new Array(room.draw || 0), turn: room.turn || 0, phase: room.phase || 'cast',
+      lastCast: room.lastCast === undefined ? null : room.lastCast,
+      canContinue: !!room.canContinue,
+      excluded: [ (room.excluded && room.excluded[0]) || [], (room.excluded && room.excluded[1]) || [] ],
+      roundResult: room.roundResult || null, winner: room.winner || null,
+      roundStarter: 0, turnCount: 0, history: [], log: [],
+      _remote: true, you: me, seats: room.seats, notice: room.notice || ''
+    };
+    if (me === 0 || me === 1) {
+      for (var i = 0; i < (room.me_hand_count || 0); i++) s.hand[me].push({ n: null, id: 'me' + i });
+      var opp = room.opp_hand || [];
+      for (var j = 0; j < opp.length; j++) s.hand[1 - me].push({ n: opp[j], id: 'op' + j });
+      var sec = room.secrets || {};
+      for (var a = 0; a < (sec.mine || []).length; a++) {
+        var obj = { n: sec.mine[a], owner: me, id: 'sec' + a };
+        s.secrets.push(obj);
+        s.secretsOwned[me].push(obj);
+      }
+      for (var b = 0; b < (sec.opp || 0); b++) s.secrets.push({ n: null, owner: 1 - me, id: 'so' + b });
+      for (var c = 0; c < (sec.left || 0); c++) s.secrets.push({ n: null, owner: null, id: 'sl' + c });
+    }
+    for (var n = 1; n <= 8; n++) {
+      s.board[n] = [];
+      var cnt = (room.board && room.board[n]) || 0;
+      for (var k = 0; k < cnt; k++) s.board[n].push({ n: n, id: 'b' + n + '-' + k });
+    }
+    return s;
+  }
+
+  function remoteErrorText(d) {
+    var code = d && d.error;
+    if (code === 'full') return '이 방의 두 자리가 이미 찼어요. 방 주인에게 새 판을 부탁해 주세요.';
+    if (code === 'not_your_turn') return '아직 내 차례가 아니에요.';
+    if (code === 'waiting') return '상대가 들어오기를 기다리는 중이에요.';
+    if (code === 'not_seated') return '먼저 방에 들어와야 해요.';
+    if (code === 'not_round_end') return '아직 판이 끝나지 않았어요.';
+    return '서버와 이야기하지 못했어요. 잠시 뒤 다시 해 볼게요.';
+  }
+
+  function applyRoom(d) {
+    if (!d || !d.room) return false;
+    R = d.room;
+    S = buildRemoteState(R);
+    if (typeof d.seq === 'number') rseq = d.seq;
+    if (R.notice) rNotice = R.notice;
+    else if (R.phase === 'cast' || R.phase === 'roundEnd' || R.phase === 'gameEnd') rNotice = '';
+    return true;
+  }
+
+  function stopPoll() { if (rTimer) { clearTimeout(rTimer); rTimer = null; } }
+
+  function startPoll() {
+    stopPoll();
+    if (!remoteMode()) return;
+    rTimer = setTimeout(function () {
+      rTimer = null;
+      if (!remoteMode()) return;
+      if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') {
+        startPoll();
+        return;
+      }
+      remoteSync();
+    }, 2500);
+  }
+
+  function remoteSync() {
+    if (!remoteMode()) return;
+    if (rBusy) { startPoll(); return; }
+    rBusy = true;
+    api('GET', 'api/room?since=' + rseq).then(function (d) {
+      rBusy = false;
+      if (!d || d.ok === false) {
+        rNotice = d && d.ok === false ? remoteErrorText(d) : '서버에 닿지 않아요. 잠시 뒤 다시 해 볼게요.';
+        if (S) { S.notice = rNotice; paint(); }
+        else paint();
+        startPoll();
+        return;
+      }
+      applyRoom(d);
+      paint();
+      maybeOpenRemoteRound();
+      if (d.events && d.events.length) enqueueRemote(d.events);
+      startPoll();
+    });
+  }
+
+  function maybeOpenRemoteRound() {
+    if (!S || S.mode !== 'remote') return;
+    if (S.phase === 'roundEnd' && rRoundShown !== S.round) {
+      rRoundShown = S.round;
+      setTimeout(openRoundEnd, 200);
+    }
+  }
+
+  function enqueueRemote(evs) {
+    for (var i = 0; i < evs.length; i++) {
+      var ev = evs[i];
+      if (!ev || ev.kind === 'start' || ev.kind === 'next') continue;
+      rQueue.push(ev);
+    }
+    if (!rPlaying) drainRemote();
+  }
+
+  async function drainRemote() {
+    if (rPlaying) return;
+    rPlaying = true;
+    try {
+      while (rQueue.length) await playRemoteEvent(rQueue.shift());
+    } catch (e) {}
+    rPlaying = false;
+    if (S) paint();
+  }
+
+  function stageRemoteResult(ev) {
+    var sp = ev.spell ? Abraca.spellOf(ev.spell) : null;
+    var who = S && S.names ? esc(S.names[ev.player]) : '상대';
+    var head;
+    if (ev.kind === 'chainFail') {
+      head = '<div class="verdict bad">😵 순서를 어겼어요</div>';
+    } else if (ev.success) {
+      head = '<div class="verdict good">✨ 성공!</div>'
+        + '<div class="stage-line small">' + who + '의 돌은 진짜 <b>' + ev.spell + '번</b>이었어요</div>';
+    } else {
+      head = '<div class="verdict bad">💨 빗나갔어요</div>'
+        + '<div class="stage-line small"><b>' + ev.spell + '번</b>이 ' + who + '의 손에 없었어요</div>';
+    }
+    return '<div class="stage-card">'
+      + '<div class="stage-who">🌐 <b>' + who + '</b>의 주문' + (sp ? ' · ' + sp.name : '') + '</div>'
+      + head
+      + '<div class="stage-effect">' + effectText(ev) + '</div>'
+      + '</div>';
+  }
+
+  async function playRemoteEvent(ev) {
+    if (ev.kind === 'stop') {
+      lastLine = (S && S.names ? S.names[ev.player] : '상대') + ': 멈추고 돌을 채웠어요';
+      paint();
+      await sleep(420);
+      return;
+    }
+    if (ev.kind === 'blocked') return;
+    showStage(stageRemoteResult(ev));
+    react(ev);
+    await sleep(1050);
+    hideStage();
+    lastLine = lineFor(ev);
+    paint();
+  }
+
+  async function remoteJoin() {
+    rNotice = '';
+    var name = (opts.names[0] || '나').slice(0, 8) || '나';
+    var d = await api('POST', 'api/room/join', { name: name });
+    if (!d) {
+      rNotice = '서버에 닿지 않아요. 미니앱으로 열었는지(⋯ → 공유) 확인해 주세요.';
+      paint();
+      return;
+    }
+    if (d.ok === false && d.error === 'full') {
+      applyRoom(d);
+      rNotice = remoteErrorText(d);
+      paint();
+      return;
+    }
+    if (d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
+    applyRoom(d);
+    rseq = d.seq || 0;
+    rRoundShown = -1;
+    lastLine = '';
+    paint();
+    startPoll();
+  }
+
+  async function remoteCast(n) {
+    if (!remoteMode() || !S || S.phase !== 'cast' || busy) return;
+    if (S.turn !== viewer()) return;
+    var sp = Abraca.spellOf(n);
+    busy = true;
+    sel = null;
+    showStage(stageCast(viewer(), sp));
+    await sleep(340);
+    var d = await api('POST', 'api/room/cast', { n: n });
+    if (!d || d.ok === false) {
+      hideStage();
+      busy = false;
+      rNotice = remoteErrorText(d);
+      paint();
+      startPoll();
+      return;
+    }
+    applyRoom(d);
+    if (typeof d.seq === 'number') rseq = d.seq;
+    var ev = d.event || { player: viewer(), spell: n, success: false, hpDelta: [0, 0] };
+    if (ev.roll !== null && ev.roll !== undefined) {
+      sfx('die');
+      for (var k = 0; k < 3; k++) { showStage(stageRolling()); await sleep(120); }
+      showStage(stageRoll(ev.roll));
+      await sleep(360);
+    }
+    lastSlot = ev.stone || null;
+    paint();
+    showStage(stageResult(ev));
+    react(ev);
+    await sleep(ev.roll !== null && ev.roll !== undefined ? 760 : 620);
+    hideStage();
+    lastSlot = null;
+    busy = false;
+    paint();
+    if (S.phase === 'roundEnd') { maybeOpenRemoteRound(); startPoll(); return; }
+    if (S.canContinue) { setTimeout(openContinue, 220); }
+    startPoll();
+  }
+
+  async function remoteEndTurn() {
+    var d = await api('POST', 'api/room/end_turn', {});
+    if (!d || d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
+    applyRoom(d);
+    if (typeof d.seq === 'number') rseq = d.seq;
+    lastLine = S.names[viewer()] + ': 멈추고 돌을 채웠어요';
+    paint();
+    startPoll();
+  }
+
+  async function remoteNextRound() {
+    hideSheet();
+    var d = await api('POST', 'api/room/next_round', {});
+    if (!d || d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
+    applyRoom(d);
+    if (typeof d.seq === 'number') rseq = d.seq;
+    rRoundShown = -1;
+    lastLine = S.round + '판 시작!';
+    if (S.phase === 'gameEnd') { sfx('victory'); sparkle(16); if (window.AbracaVfx) window.AbracaVfx.cast('win', {}); }
+    paint();
+    startPoll();
+  }
+
+  function waitingHTML() {
+    var room = R || S || {};
+    var you = (room.you === 0 || room.you === 1) ? room.you : null;
+    var seats = room.seats || [{ name: opts.names[0] || '나', joined: true }, { name: '상대', joined: false }];
+    var rows = '';
+    for (var i = 0; i < 2; i++) {
+      rows += '<div class="seat-row' + (you === i ? ' me' : '') + '">'
+        + '<span class="seat-dot' + (seats[i] && seats[i].joined ? ' on' : '') + '"></span>'
+        + '<b>' + esc((seats[i] && seats[i].name) || ('플레이어 ' + (i + 1))) + '</b>'
+        + '<span class="seat-tag">' + (you === i ? '나' : (seats[i] && seats[i].joined ? '들어옴' : '기다리는 중')) + '</span>'
+        + '</div>';
+    }
+    return '<div class="screen start">'
+      + '<div class="hero"><div class="crown">' + gem(2, 'm') + gem(4, 'm') + gem(6, 'm') + gem(8, 'm') + '</div>'
+      + '<h1 class="title" style="font-size:34px">원격 대전</h1>'
+      + '<p class="subtitle">' + esc(rNotice || (R && R.notice) || '상대가 들어오면 시작돼요.') + '</p></div>'
+      + '<section class="panel">' + rows + '</section>'
+      + '<p class="remote-note">🌐 상대를 부르는 방법: 이 미니앱 화면 위 <b>⋯ → 공유 → 함께 쓰기</b> 로 초대해요.<br>초대받은 사람도 이 화면에서 <b>원격 대전</b>을 골라 들어오면 시작돼요.</p>'
+      + '<div class="stack start-actions">'
+      + '<button class="btn primary big" data-act="rrefresh">🔄 지금 확인</button>'
+      + '<button class="btn ghost" data-act="home">🏠 처음 화면으로</button>'
+      + '</div></div>';
   }
 
   /* ---------- 진행 ---------- */
@@ -631,6 +1154,7 @@
   }
 
   async function runCast(n) {
+    if (S && S.mode === 'remote') { remoteCast(n); return; }
     if (!S || S.phase !== 'cast' || busy) return;
     if (S.mode === 'ai' && S.turn === 1) return;
     if (!S.easy && S.lastCast !== null && n < S.lastCast) return;
@@ -639,25 +1163,25 @@
     sel = null;
     var me = S.turn;
     var sp = Abraca.spellOf(n);
-    sfx('cast');
     showStage(stageCast(me, sp));
-    await sleep(650);
+    await sleep(340);
 
     var ev = Abraca.cast(S, n);
     lastLine = lineFor(ev);
 
     if (ev.roll !== null) {
       var k;
-      for (k = 0; k < 4; k++) { showStage(stageRolling()); sfx('die'); await sleep(150); }
+      sfx('die');
+      for (k = 0; k < 3; k++) { showStage(stageRolling()); await sleep(120); }
       showStage(stageRoll(ev.roll));
-      await sleep(520);
+      await sleep(360);
     }
 
     lastSlot = ev.stone || null;
     paint();
     showStage(stageResult(ev));
     react(ev);
-    await sleep(ev.roll !== null ? 1600 : 1250);
+    await sleep(ev.roll !== null ? 760 : 620);
     hideStage();
     lastSlot = null;
     busy = false;
@@ -667,9 +1191,14 @@
   }
 
   function afterCast(ev) {
-    if (ev.next === 'roundEnd') { setTimeout(openRoundEnd, 240); return; }
-    if (ev.next === 'turnEnd') { setTimeout(advance, 240); return; }
-    if (ev.next === 'continue') { setTimeout(openContinue, 220); }
+    // 늦게 뜨는 창이 다음 판·다음 차례를 덮지 않도록, 그때의 판을 기억해 둔다
+    var s = S;
+    var run = function (fn) { setTimeout(function () { if (S === s) fn(); }, 240); };
+    if (ev.next === 'roundEnd') { run(openRoundEnd); return; }
+    if (ev.next === 'turnEnd') { run(advance); return; }
+    if (ev.next === 'continue') {
+      setTimeout(function () { if (S === s && !busy) openContinue(); }, 220);
+    }
   }
 
   var aiRunning = false;
@@ -685,29 +1214,29 @@
     busy = true;
     var guard = 0;
     while (S && S.phase === 'cast' && S.turn === 1 && guard++ < 40) {
-      await sleep(700);
+      await sleep(480);
       var plan = Abraca.aiPlan(S);
       var n = plan ? plan.n : 1;
       var sp = Abraca.spellOf(n);
       showStage(stageThink());
-      await sleep(520);
+      await sleep(380);
       showStage(stageCast(1, sp));
-      sfx('cast');
-      await sleep(780);
+      await sleep(400);
 
       var ev = Abraca.cast(S, n);
       lastLine = lineFor(ev);
       if (ev.roll !== null) {
         var k;
-        for (k = 0; k < 4; k++) { showStage(stageRolling()); sfx('die'); await sleep(150); }
+        sfx('die');
+        for (k = 0; k < 3; k++) { showStage(stageRolling()); await sleep(120); }
         showStage(stageRoll(ev.roll));
-        await sleep(520);
+        await sleep(360);
       }
       lastSlot = ev.stone || null;
       paint();
       showStage(stageResult(ev));
       react(ev);
-      await sleep(ev.roll !== null ? 1600 : 1300);
+      await sleep(ev.roll !== null ? 780 : 660);
       hideStage();
       lastSlot = null;
       paint();
@@ -727,6 +1256,7 @@
 
   function advance() {
     if (!S) return;
+    if (S.mode === 'remote') { paint(); return; }
     if (S.phase === 'gameEnd') { paint(); return; }
     if (S.phase === 'roundEnd') { openRoundEnd(); return; }
     if (S.phase !== 'handoff') { paint(); return; }
@@ -741,6 +1271,15 @@
   }
 
   function startGame() {
+    unlockAudio();
+    if (opts.mode === 'remote') {
+      stopPoll();
+      R = null;
+      S = null;
+      rRoundShown = -1;
+      remoteJoin();
+      return;
+    }
     var names = opts.mode === 'ai'
       ? [opts.names[0] || '나', '피클']
       : [opts.names[0] || '아빠', opts.names[1] || '승민'];
@@ -749,9 +1288,13 @@
     busy = false;
     lastSlot = null;
     lastLine = '';
+    roundSfxRound = -1;
+    unlockAudio();
+    syncBgm();
     hideVeil();
     hideSheet();
     hideStage();
+    if (window.AbracaVfx) window.AbracaVfx.clear();
     paint();
     sfx('start');
     if (S.mode === 'ai') {
@@ -765,10 +1308,11 @@
 
   function nextRoundFlow() {
     hideSheet();
+    if (S && S.mode === 'remote') { remoteNextRound(); return; }
     var res = Abraca.nextRound(S);
     if (!res) return;
     paint();
-    if (res.kind === 'gameEnd') { sfx('win'); sparkle(16); return; }
+    if (res.kind === 'gameEnd') { sfx('victory'); sparkle(16); if (window.AbracaVfx) window.AbracaVfx.cast('win', {}); return; }
     sel = null;
     lastLine = res.round + '판 시작!';
     advance();
@@ -777,6 +1321,7 @@
   function stopNow() {
     hideSheet();
     if (!S) return;
+    if (S.mode === 'remote') { remoteEndTurn(); return; }
     var ev = Abraca.stopTurn(S);
     lastLine = S.names[ev.player] + ': 멈추고 돌을 채웠어요';
     paint();
@@ -798,8 +1343,10 @@
     data = data || {};
     switch (act) {
       case 'mode':
-        opts.mode = data.mode === 'ai' ? 'ai' : '2p';
+        opts.mode = data.mode === 'ai' ? 'ai' : (data.mode === 'remote' ? 'remote' : '2p');
         savePref('mode', opts.mode);
+        if (opts.mode !== 'remote') stopPoll();
+        rNotice = '';
         paint();
         break;
       case 'easy':
@@ -817,11 +1364,22 @@
       case 'sound':
         opts.sound = !opts.sound;
         savePref('sound', opts.sound ? '1' : '0');
-        if (opts.sound) sfx('tap');
+        if (opts.sound) { unlockAudio(); sfx('click'); }
+        syncBgm();
+        paint();
+        break;
+      case 'bgm':
+        opts.bgm = !opts.bgm;
+        savePref('bgm', opts.bgm ? '1' : '0');
+        syncBgm();
+        if (opts.bgm) sfx('click');
         paint();
         break;
       case 'start':
         startGame();
+        break;
+      case 'rrefresh':
+        if (remoteMode()) { rNotice = ''; remoteSync(); }
         break;
       case 'rules':
         openRules();
@@ -831,8 +1389,9 @@
         break;
       case 'begin':
         hideVeil();
+        unlockAudio();
         if (S) { Abraca.beginTurn(S); paint(); }
-        sfx('tap');
+        sfx('click');
         break;
       case 'pick':
         pick(parseInt(data.n, 10));
@@ -866,8 +1425,13 @@
         break;
       case 'home':
         S = null;
+        R = null;
         lastLine = '';
+        rNotice = '';
+        rRoundShown = -1;
+        stopPoll();
         hideSheet(); hideVeil(); hideStage();
+        syncBgm();
         paint();
         break;
       case 'skip':
@@ -903,10 +1467,21 @@
     sheet.addEventListener('click', onClick);
     stage.addEventListener('click', onClick);
     app.addEventListener('input', onInput);
+    // 첫 손짓에 소리를 열어 둔다(아이폰은 그 순간에만 허락한다)
+    if (document.addEventListener) {
+      document.addEventListener('pointerdown', unlockAudio, true);
+      document.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
+      document.addEventListener('click', unlockAudio, true);
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) stopBgm();
+        else { syncBgm(); if (remoteMode()) remoteSync(); }
+      });
+    }
   }
 
   function boot() {
     loadPrefs();
+    if (opts.sound) audioFiles();
     bind();
     paint();
   }
@@ -919,11 +1494,20 @@
     handle: handle,
     paint: paint,
     options: opts,
+    slowFactor: 1,
     state: function () { return S; },
     setState: function (s) { S = s; },
     render: function () { paint(); return app.innerHTML; },
     busyState: function () { return busy; },
-    _t: { effectText: effectText, stageResult: stageResult, stageCast: stageCast, stageRoll: stageRoll, dieHTML: dieHTML, lineFor: lineFor, openContinue: openContinue },
+    audio: { files: function () { return audioFiles(); }, unlock: unlockAudio, play: playFile, bgm: function () { return bgmAudio(); }, startBgm: startBgm, stopBgm: stopBgm },
+    remote: {
+      state: function () { return R; }, seq: function () { return rseq; }, sync: remoteSync,
+      join: remoteJoin, cast: remoteCast, endTurn: remoteEndTurn, nextRound: remoteNextRound,
+      build: buildRemoteState, mode: remoteMode, queue: function () { return rQueue.slice(); },
+      notice: function () { return rNotice; }, poll: startPoll, stop: stopPoll
+    },
+    vfxOf: function (ev) { castVfx(ev); return window.AbracaVfx ? window.AbracaVfx.stats() : null; },
+    _t: { effectText: effectText, stageResult: stageResult, stageCast: stageCast, stageRoll: stageRoll, dieHTML: dieHTML, lineFor: lineFor, openContinue: openContinue, castVfx: castVfx, spellSfx: spellSfx, anchor: anchorPt },
     html: {
       start: startHTML, game: gameHTML, end: endHTML, rulesSheet: function () { openRules(); return sheet.innerHTML; },
       slotSheet: function (n) { openSlot(n); return sheet.innerHTML; },

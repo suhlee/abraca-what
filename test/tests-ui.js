@@ -39,7 +39,15 @@
   has(h, '둘이서 한 폰으로', 'start: 2인 모드');
   has(h, '피클 AI와 대결', 'start: AI 모드');
   has(h, '7살도 쉬운 규칙', 'start: 쉬운 규칙');
-  eq(count(h, 'data-act="mode"'), 2, 'start: 모드 카드 2개');
+  eq(count(h, 'data-act="mode"'), 3, 'start: 모드 카드 3개(원격 포함)');
+  has(h, '원격 대전', 'start: 원격 대전 카드');
+  A.handle('mode', { mode: 'remote' });
+  h = A.render();
+  has(h, '공유', 'start: 원격 모드에 초대 안내');
+  has(h, '방 들어가기', 'start: 원격 모드 시작 버튼');
+  ok(count(h, 'data-name=\"1\"') === 0, 'start: 원격 모드는 내 이름 하나만');
+  A.handle('mode', { mode: '2p' });
+  h = A.render();
   clean(h, 'start');
 
   /* ---- 2. 2인 게임 화면 (0번 차례) ---- */
@@ -198,6 +206,176 @@
   clean(T.effectText(mev), 'effect miss');
   clean(T.stageResult(mev), 'stageResult miss');
   ok(T.dieHTML(2, false).indexOf('class="die"') >= 0, 'die: 렌더');
+
+  /* ---- 16. 효과음: 파일 11개가 <audio>로 걸려 있고 주문마다 다른 소리 ---- */
+  var files = A.audio.files();
+  var NAMES = ['fire', 'shadow', 'heal', 'owl', 'thunder', 'blizzard', 'fail', 'dice', 'victory', 'click', 'start'];
+  for (var q1 = 0; q1 < NAMES.length; q1++) {
+    var nm = NAMES[q1];
+    ok(!!files[nm], 'sound: ' + nm + ' <audio> 있음');
+    ok((files[nm] && files[nm].src || '').indexOf('sounds/' + nm + '.mp3') >= 0,
+      'sound: ' + nm + ' 경로 (' + (files[nm] && files[nm].src) + ')');
+  }
+  ok(A.audio.play('fire') === true, 'sound: fire 재생')
+  ok(A.audio.play('없는소리') === false, 'sound: 없는 파일은 false');
+  ok(window.__played[window.__played.length - 1] === 'fire.mp3', 'sound: 실제로 fire.mp3 재생');
+
+  var SPELL_SOUND_WANT = { 1: 'fire', 2: 'shadow', 3: 'heal', 4: 'owl', 5: 'thunder', 6: 'blizzard', 7: 'fire', 8: 'heal' };
+  for (var q2 = 1; q2 <= 8; q2++) {
+    window.__played.length = 0;
+    A._t.spellSfx(q2);
+    ok(window.__played.indexOf(SPELL_SOUND_WANT[q2] + '.mp3') >= 0,
+      'sound: ' + q2 + '번 주문 → ' + SPELL_SOUND_WANT[q2] + '.mp3 (재생: ' + window.__played.join(',') + ')');
+  }
+  A.options.sound = false;
+  window.__played.length = 0;
+  A._t.spellSfx(5);
+  ok(window.__played.length === 0, 'sound: 끄면 소리 없음');
+  A.options.sound = true;
+
+  /* ---- 17. 마법 연출: 주문마다 다른 파티클이 터진다 ---- */
+  var V = window.AbracaVfx;
+  ok(V && typeof V.cast === 'function', 'vfx: AbracaVfx 있음');
+  var WANT = { 1: 'ember', 2: 'ribbon', 3: 'ribbon', 4: 'rune', 5: 'bolt', 6: 'crystal', 7: 'proj', 8: 'bubble' };
+  var A2 = { x: 100, y: 500 }, B2 = { x: 100, y: 150 };
+  for (var q3 = 1; q3 <= 8; q3++) {
+    V.clear();
+    V.cast(q3, { from: A2, to: B2 });
+    var st = V.stats();
+    ok(st.count > 8, 'vfx: ' + q3 + '번 파티클 수 ' + st.count);
+    ok((st.kinds[WANT[q3]] || 0) > 0, 'vfx: ' + q3 + '번 ' + WANT[q3] + ' 있음 (' + JSON.stringify(st.kinds) + ')');
+    ok(st.kinds.flash > 0 || st.kinds.ring > 0, 'vfx: ' + q3 + '번 번쩍임/고리');
+  }
+  V.clear();
+  V.cast('fail', { from: A2, to: B2 });
+  ok((V.stats().kinds.smoke || 0) > 0, 'vfx: 실패는 회색 연기');
+  V.clear();
+  V.cast('win', { from: A2, to: B2 });
+  ok((V.stats().kinds.confetti || 0) > 0, 'vfx: 우승은 색종이');
+  V.clear();
+  ok(V.stats().count === 0, 'vfx: clear 후 비움');
+
+  /* ---- 18. 이벤트 → 연출 연결 ---- */
+  var evProbe = Abraca.createGame({ names: ['아빠', '승민'], rnd: mulberry32(61) });
+  Abraca.beginTurn(evProbe);
+  for (var q4 = 0; q4 < evProbe.hand[0].length; q4++) evProbe.hand[0][q4] = { id: '5-' + q4, n: 5, owner: null };
+  var evBolt = Abraca.cast(evProbe, 5);
+  A.setState(evProbe);
+  A.paint();
+  V.clear();
+  var vst = A.vfxOf(evBolt);
+  ok(vst && vst.count > 0, 'vfx: 이벤트에서 연출이 터짐');
+  ok((vst.kinds.bolt || 0) > 0, 'vfx: 5번 이벤트 → 번개');
+  V.clear();
+  var evMiss = Abraca.cast(evProbe, 1);
+  A.setState(evProbe);
+  A.paint();
+  A.vfxOf(evMiss);
+  ok((V.stats().kinds.smoke || 0) > 0, 'vfx: 빗나가면 연기');
+  V.clear();
+
+  /* ---- 19. 화면 흔들림 ---- */
+  V.shake('strong');
+  ok(document.getElementById('app').classList.contains('vshake-strong'), 'vfx: 강한 흔들림 클래스');
+  V.shake();
+  ok(document.getElementById('app').classList.contains('vshake'), 'vfx: 흔들림 클래스');
+  document.getElementById('app').classList.remove('vshake', 'vshake-strong');
+
+  /* ---- 20. 화면 흔들림을 다 켠 뒤에도 화면은 멀쩡 ---- */
+  A.handle('mode', { mode: '2p' });
+  A.setState(g);
+  h = A.render();
+  clean(h, 'game after vfx');
+  ok(h.indexOf('id="vfx"') < 0, 'vfx: 캔버스는 화면(innerHTML) 밖에 있다');
+
+  /* ---- 21. 배경 음악(bgm) — 첫 손짓에 시작하고, 따로 끌 수 있다 ---- */
+  A.handle('mode', { mode: '2p' });
+  A.options.sound = true;
+  A.options.bgm = true;
+  h = A.render();
+  has(h, 'data-act="bgm"', 'bgm: 시작 화면에 음악 토글');
+  has(h, '배경 음악', 'bgm: 설명 글');
+  var bgmEl = A.audio.bgm();
+  ok(!!bgmEl, 'bgm: <audio> 있음');
+  ok((bgmEl.src || '').indexOf('sounds/bgm.mp3') >= 0, 'bgm: 경로 (' + (bgmEl && bgmEl.src) + ')');
+  ok(bgmEl.loop === true, 'bgm: 반복 재생(loop)');
+
+  window.__played.length = 0;
+  A.handle('bgm');                        // 끄기
+  ok(window.__store['abq.bgm'] === '0', 'bgm: 끄면 저장');
+  ok(bgmEl.paused === true, 'bgm: 끄면 멈춤');
+  ok(A.options.bgm === false, 'bgm: 옵션 false');
+  h = A.render();
+  ok(h.indexOf('data-act="bgm"') >= 0, 'bgm: 끈 뒤에도 토글 남음');
+
+  window.__played.length = 0;
+  A.handle('bgm');                        // 다시 켜기
+  ok(window.__store['abq.bgm'] === '1', 'bgm: 켜면 저장');
+  ok(bgmEl.paused !== true, 'bgm: 켜면 재생');
+  ok(window.__played.indexOf('bgm.mp3') >= 0, 'bgm: bgm.mp3 재생 (' + window.__played.join(',') + ')');
+
+  // 소리를 끄면 음악도 함께 멈춘다
+  A.handle('sound');
+  ok(bgmEl.paused === true, 'bgm: 소리 끄면 음악도 멈춤');
+  A.handle('sound');
+  ok(bgmEl.paused !== true, 'bgm: 소리 켜면 음악도 다시');
+
+  // 게임 화면 턴바에도 음악 버튼 — 실제로 눌리면 옵션이 뒤집힌다
+  A.setState(g);
+  A.paint();
+  h = A.render();
+  has(h, 'data-act="bgm"', 'bgm: 게임 화면 턴바에 음악 버튼');
+  has(h, 'data-act="sound"', 'bgm: 게임 화면 턴바에 소리 버튼');
+  A.handle('bgm');
+  ok(A.options.bgm === false, 'bgm: 게임 화면에서 끄기');
+  A.handle('bgm');
+  ok(A.options.bgm === true, 'bgm: 게임 화면에서 켜기');
+
+  /* ---- 22. 원격 대전: 서버가 준 방 → 화면(내 손은 개수만) ---- */
+  var room = {
+    exists: true, you: 0, phase: 'cast', turn: 0, round: 2, hp: [5, 4], vp: [2, 1],
+    seats: [{ name: '아빠', joined: true }, { name: '승민', joined: true }],
+    me_hand_count: 5, opp_hand: [3, 3, 7, 8, 1],
+    board: { '1': 1, '2': 0, '3': 2, '4': 0, '5': 0, '6': 0, '7': 0, '8': 1 },
+    draw: 6, secrets: { mine: [4], opp: 1, left: 2 }, excluded: [[2], []], easy: true,
+    lastCast: null, canContinue: false, roundResult: null, winner: null
+  };
+  var rs = A.remote.build(room);
+  eq(rs.hand[0].length, 5, 'remote: 내 손 5개');
+  ok(rs.hand[0].every(function (st) { return st.n === null; }), 'remote: 내 손 숫자는 null');
+  eq(rs.hand[1].map(function (st) { return st.n; }).join(','), '3,3,7,8,1', 'remote: 상대 손 숫자는 보임');
+  eq(rs.board[3].length, 2, 'remote: 마법진 3번 2개');
+  eq(rs.secretsOwned[0].length, 1, 'remote: 내 비밀 돌 1개');
+  ok(rs.secretsOwned[0][0].n === 4, 'remote: 내 비밀 돌 숫자 4');
+  A.setState(rs);
+  A.paint();
+  h = A.render();
+  clean(h, 'remote');
+  eq(count(section(h, 'mepanel'), 'class="back'), 5, 'remote: 내 돌 5개 뒷면');
+  eq(count(section(h, 'foe'), 'class="gem'), 5, 'remote: 상대 돌 5개 공개');
+  has(h, '🌐 원격', 'remote: 원격 표시');
+  has(h, '승민', 'remote: 상대 이름');
+  A.handle('hint');
+  h = A.render();
+  eq(count(h, 'class="pct"'), 8, 'remote: 힌트 확률 8개');
+  clean(h, 'remote hint');
+  A.handle('hint');
+
+  /* ---- 23. 원격 대전: 상대를 기다리는 화면 ---- */
+  var waitRoom = {
+    exists: true, you: 0, phase: 'waiting', round: 1, turn: 0, hp: [6, 6], vp: [0, 0],
+    seats: [{ name: '아빠', joined: true }, { name: '승민', joined: false }],
+    notice: '상대가 들어오면 시작돼요.',
+    me_hand_count: 0, opp_hand: [], board: {}, draw: 0,
+    secrets: { mine: [], opp: 0, left: 0 }, excluded: [[], []], easy: true
+  };
+  A.setState(A.remote.build(waitRoom));
+  h = A.render();
+  has(h, '상대가 들어오면', 'remote: 대기 안내');
+  has(h, 'data-act="rrefresh"', 'remote: 지금 확인 버튼');
+  has(h, 'data-act="home"', 'remote: 나가기 버튼');
+  clean(h, 'remote waiting');
+  ok(count(h, 'data-act="pick"') === 0, 'remote: 대기 중엔 주문 카드 없음');
 
   window.__RESULT = JSON.stringify({ ok: fails.length === 0, failCount: fails.length, fails: fails.slice(0, 30) }, null, 2);
 })();
