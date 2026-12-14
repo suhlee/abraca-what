@@ -1094,6 +1094,17 @@
     startPoll();
   }
 
+  async function remoteNewMatch() {
+    var d = await api('POST', 'api/room/new', {});
+    if (!d || d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
+    applyRoom(d);
+    rseq = d.seq || 0;
+    rRoundShown = -1;
+    lastLine = '';
+    paint();
+    startPoll();
+  }
+
   async function remoteNextRound() {
     hideSheet();
     var d = await api('POST', 'api/room/next_round', {});
@@ -1418,7 +1429,8 @@
         nextRoundFlow();
         break;
       case 'again':
-        startGame();
+        if (remoteMode()) remoteNewMatch();
+        else startGame();
         break;
       case 'homeConfirm':
         openHomeConfirm();
@@ -1503,6 +1515,7 @@
     remote: {
       state: function () { return R; }, seq: function () { return rseq; }, sync: remoteSync,
       join: remoteJoin, cast: remoteCast, endTurn: remoteEndTurn, nextRound: remoteNextRound,
+      newMatch: remoteNewMatch,
       build: buildRemoteState, mode: remoteMode, queue: function () { return rQueue.slice(); },
       notice: function () { return rNotice; }, poll: startPoll, stop: stopPoll
     },
