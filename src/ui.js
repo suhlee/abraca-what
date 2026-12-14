@@ -638,6 +638,7 @@
   // CSS 로 기울인 2.5D 판 (3D 가 안 되는 기기·시점 전환에 쓰는 판)
   function tableHTML(v) {
     return '<div class="tabletop">'
+      + '<span class="tablemat" aria-hidden="true"></span>'
       + '<div class="seat foe-seat">' + foePanel(1 - v) + '</div>'
       + '<div class="seat board-seat">' + boardHTML(v) + '</div>'
       + '<div class="seat my-seat">' + mePanel(v) + '</div>'

@@ -31,6 +31,9 @@ notes = []
 SPELL_SOUND = {i: f"spell{i}" for i in range(1, 9)}
 SPELL_NAME = {1: "용용이의 분노", 2: "어둠의 방랑자", 3: "기분 좋은 바람", 4: "부엉부엉 통신",
               5: "번개 폭풍", 6: "눈보라 폭풍", 7: "불덩이 작렬", 8: "마법 물약"}
+# 주문마다 화면에 등장하는 캐릭터(도형)
+SPELL_CHAR = {1: "dragon", 2: "ghost", 3: "cloud", 4: "owl", 5: "stormcloud", 6: "vortex",
+              7: "meteor", 8: "flask"}
 
 SETUP = """(arg) => {
   const A = window.AbracaApp;
@@ -213,13 +216,25 @@ def main():
             ok(best["painted"] > 400, f"{n}번: 연출이 캔버스에 그려짐 (최대 픽셀 {best['painted']})")
             ok(max(best["items"], first["items"]) > 8, f"{n}번: 파티클 {max(best['items'], first['items'])}개")
             ok(first["card"], f"{n}번: 결과 카드가 보인다")
+            # 8종 캐릭터가 실제로 그려지는가
+            ok(kinds.get(SPELL_CHAR[n], 0) > 0,
+               f"{n}번: 캐릭터 '{SPELL_CHAR[n]}' 등장 ({sorted(kinds)})")
+            # 결과 카드는 화면 아래에 — 가운데·위쪽은 풀스크린 연출이 보여야 한다
+            card = page.evaluate("""() => {
+              const c = document.querySelector('#stage .stage-card');
+              if (!c) return null;
+              const r = c.getBoundingClientRect();
+              return { top: Math.round(r.top), vh: innerHeight };
+            }""")
+            ok(card and card["top"] > card["vh"] * 0.55,
+               f"{n}번: 결과 카드가 아래쪽, 연출이 가리지 않는다 ({card})")
             # 연출이 1.2~1.4초 동안 이어진다 (금방 사라지면 안 된다)
             try:
                 page.wait_for_function("() => window.AbracaVfx.stats().count === 0", timeout=8000)
             except Exception:
                 fails.append(f"{n}번: 연출이 끝나지 않는다 (파티클이 계속 남음)")
             dur = page.evaluate("() => window.__vfxStart ? (performance.now() - window.__vfxStart) : -1")
-            ok(1050 <= dur <= 3000, f"{n}번: 연출 길이 {dur:.0f}ms (1.2~1.4초대여야 함)")
+            ok(2200 <= dur <= 2950, f"{n}번: 연출 길이 {dur:.0f}ms (2.2~2.6초)")
             # 그림은 연출을 다시 터뜨려 찍는다(캡처가 늦어도 다 찍히도록)
             page.evaluate("""(n) => {
               const A = window.AbracaApp;

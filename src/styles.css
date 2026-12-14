@@ -848,3 +848,219 @@ h1.title {
 .seat-dot { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, .18); flex: none; }
 .seat-dot.on { background: var(--green); box-shadow: 0 0 8px rgba(110, 231, 168, .8); }
 .seat-tag { font-size: 10px; color: var(--dim-2); flex: none; }
+
+/* ============================================================
+   2.5D 판 업그레이드 — 원목 탁자 · 펠트 매트 · 입체 마법석
+   (아이폰 웹뷰처럼 WebGL 이 막힌 곳에서 열리는 기본 화면)
+   ============================================================ */
+
+/* 탁자: 어두운 호두나무 상판 + 안쪽 펠트 매트 */
+.tabletop {
+  padding: 12px 10px 17px;
+  border-radius: 28px;
+  background:
+    /* 상판 위 은은한 촛불빛 */
+    radial-gradient(120% 74% at 50% -10%, rgba(168, 122, 255, .22), rgba(168, 122, 255, 0) 60%),
+    radial-gradient(80% 50% at 50% 116%, rgba(10, 60, 74, .30), rgba(10, 60, 74, 0) 62%),
+    /* 나뭇결 */
+    repeating-linear-gradient(93deg, rgba(255, 214, 172, .045) 0 1.5px, rgba(0, 0, 0, 0) 1.5px 6px),
+    repeating-linear-gradient(89deg, rgba(0, 0, 0, .26) 0 2.5px, rgba(0, 0, 0, 0) 2.5px 13px),
+    repeating-linear-gradient(91deg, rgba(255, 240, 220, .022) 0 7px, rgba(0, 0, 0, 0) 7px 22px),
+    linear-gradient(180deg, #40263a 0%, #2c1730 46%, #170c1a 100%);
+  border: 1px solid rgba(247, 214, 139, .26);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 236, 210, .10),
+    inset 0 -26px 46px -30px #000,
+    0 38px 74px -48px #000;
+}
+.tabletop::before {
+  border-radius: 28px;
+  box-shadow:
+    inset 0 0 0 4px rgba(86, 54, 40, .55),
+    inset 0 0 0 6px rgba(0, 0, 0, .42),
+    inset 0 0 0 7px rgba(255, 236, 210, .07);
+}
+.tabletop::after { inset: 8px; border-radius: 21px; opacity: .5; }
+
+/* 펠트 매트 — 탁자 위에 깔린 초록빛 천 (요소 하나로 깐다) */
+.tabletop > .tablemat {
+  position: absolute; inset: 9px; z-index: 0; border-radius: 21px;
+  pointer-events: none;
+  background:
+    radial-gradient(62% 48% at 50% 46%, rgba(0, 0, 0, .34), rgba(0, 0, 0, 0) 72%),
+    radial-gradient(100% 60% at 50% -20%, rgba(120, 255, 226, .07), rgba(0, 0, 0, 0) 60%),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, .030) 0 1px, rgba(0, 0, 0, 0) 1px 3px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, .022) 0 1px, rgba(0, 0, 0, 0) 1px 3px),
+    linear-gradient(180deg, #12302f 0%, #0b2126 52%, #07171c 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(247, 214, 139, .16),
+    inset 0 3px 12px rgba(0, 0, 0, .62),
+    inset 0 -3px 10px rgba(0, 0, 0, .5);
+  outline: 1px dashed rgba(247, 214, 139, .14);
+  outline-offset: -7px;
+}
+/* 매트에 새겨진 룬 고리 */
+.tabletop > .tablemat::after {
+  content: ''; position: absolute; left: 50%; top: 47%;
+  width: 82%; padding-bottom: 82%; transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background:
+    repeating-conic-gradient(from 0deg,
+      rgba(247, 214, 139, .16) 0deg 1.6deg, rgba(0, 0, 0, 0) 1.6deg 13deg);
+  -webkit-mask: radial-gradient(closest-side,
+      rgba(0, 0, 0, 0) 0 63%, #000 64% 67%, rgba(0, 0, 0, 0) 68% 75%, #000 76% 77%, rgba(0, 0, 0, 0) 78%);
+  mask: radial-gradient(closest-side,
+      rgba(0, 0, 0, 0) 0 63%, #000 64% 67%, rgba(0, 0, 0, 0) 68% 75%, #000 76% 77%, rgba(0, 0, 0, 0) 78%);
+  opacity: .75;
+}
+
+/* 패널·받침대는 펠트 위에서도 또렷하게 (매트가 비쳐 색이 죽지 않도록) */
+.tabletop .panel {
+  background: linear-gradient(180deg, rgba(36, 22, 58, .94), rgba(11, 6, 24, .96));
+}
+.tabletop .panel .rack { background: linear-gradient(180deg, rgba(40, 24, 36, .93), rgba(10, 6, 16, .96)); }
+
+/* 마법진 판 — 초록 펠트 매트 위에 홈이 깊게 파여 있다 */
+.surface {
+  background:
+    radial-gradient(74% 56% at 50% 16%, rgba(150, 255, 222, .10), rgba(0, 0, 0, 0) 74%),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, .034) 0 1px, rgba(0, 0, 0, 0) 1px 3px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, .022) 0 1px, rgba(0, 0, 0, 0) 1px 3px),
+    linear-gradient(180deg, #1a3a35 0%, #113029 52%, #0a1f1e 100%);
+  border: 1px solid rgba(247, 214, 139, .26);
+  box-shadow:
+    inset 0 5px 14px rgba(0, 0, 0, .72),
+    inset 0 -1px 0 rgba(255, 255, 255, .09),
+    0 20px 28px -24px #000,
+    0 0 0 3px rgba(0, 0, 0, .30);
+}
+.slot .recess {
+  background:
+    radial-gradient(70% 66% at 50% 12%, #03010a 0%, #140b28 60%, #1e1440 100%);
+  border: 1px solid rgba(0, 0, 0, .7);
+  box-shadow:
+    inset 0 5px 9px rgba(0, 0, 0, .9),
+    inset 0 -2px 0 rgba(255, 255, 255, .08),
+    0 1px 0 rgba(255, 255, 255, .06);
+}
+.slot .carve {
+  color: rgba(247, 214, 139, .20);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .95), 0 -1px 0 rgba(255, 255, 255, .08);
+}
+
+/* 마법석 — 도톰하고 윤이 나는 돌 */
+.rack {
+  background:
+    linear-gradient(180deg, rgba(120, 78, 46, .26), rgba(0, 0, 0, .42)),
+    linear-gradient(180deg, #2a1a2e, #120b1c);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 236, 210, .10),
+    inset 0 -8px 16px rgba(0, 0, 0, .6),
+    0 0 0 1px rgba(247, 214, 139, .10);
+}
+.rack .stones { gap: 10px; }
+.stone3d { width: 36px; height: 36px; }
+.stone3d::before {
+  border-radius: 11px;
+  box-shadow:
+    0 6px 0 -1px rgba(0, 0, 0, .55),
+    0 9px 14px -6px rgba(0, 0, 0, .7),
+    inset 0 1px 0 rgba(255, 255, 255, .40),
+    inset 0 -2px 0 rgba(0, 0, 0, .55);
+}
+/* 유리처럼 번들거리는 광택 */
+.stone3d::after {
+  content: ''; position: absolute; left: 6px; right: 6px; top: 4px; height: 26%;
+  z-index: 4; border-radius: 50% 50% 46% 46% / 62% 62% 38% 38%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .04) 78%, rgba(255, 255, 255, 0));
+  opacity: .45; pointer-events: none;
+}
+.stone3d > .gem {
+  box-shadow:
+    inset 0 -3px 8px rgba(0, 0, 0, .5),
+    inset 0 2px 3px rgba(255, 255, 255, .5),
+    0 0 10px -2px var(--c, #9aa);
+}
+.stone3d .s-top {
+  opacity: .8;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .78), var(--c, #9a8ad0));
+}
+.stone3d.empty::after { display: none; }
+.slot .mound .stone3d { width: 26px; height: 26px; }
+.slot .mound .stone3d::after { left: 3px; right: 3px; top: 3px; }
+
+/* 비밀 돌 — 봉인된 알맹이 */
+.pod { width: 29px; height: 29px; }
+.pod .pstone {
+  border-radius: 11px;
+  background:
+    radial-gradient(circle at 50% 22%, rgba(247, 214, 139, .42), rgba(247, 214, 139, 0) 62%),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, .05) 0 2px, rgba(0, 0, 0, 0) 2px 5px),
+    linear-gradient(160deg, #37205f, #120a28 70%, #0b0620);
+  border: 1px solid rgba(247, 214, 139, .42);
+  box-shadow:
+    inset 0 -3px 0 rgba(0, 0, 0, .55),
+    inset 0 2px 3px rgba(255, 255, 255, .16),
+    0 6px 11px -8px #000,
+    0 0 12px -6px rgba(247, 214, 139, .5);
+  font-size: 13px;
+}
+.pod .pstone::before {
+  content: ''; position: absolute; left: 4px; right: 4px; top: 3px; height: 30%;
+  border-radius: 50%; background: linear-gradient(180deg, rgba(255, 255, 255, .45), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+
+/* 주사위 — 탁자 위에서 또렷하게 */
+.die.tdie { --s: 38px; }
+.die .cface {
+  background: linear-gradient(152deg, #fffdf4, #f6e8ca 56%, #dcc59a);
+  box-shadow:
+    inset 0 0 0 1px rgba(80, 52, 16, .22),
+    inset 0 -2px 7px rgba(120, 90, 40, .24),
+    inset 0 2px 3px rgba(255, 255, 255, .8);
+}
+.die .cface i.on {
+  background: radial-gradient(circle at 34% 26%, #7a52a6, #2c1246 74%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, .45),
+    inset 0 -1px 1px rgba(0, 0, 0, .5),
+    0 1px 1px rgba(255, 255, 255, .3);
+}
+
+/* 주문 결과 카드는 화면 아래로 — 풀스크린 마법 연출을 가리지 않는다 */
+.stage-wrap {
+  align-items: flex-end; justify-content: center;
+  padding: 0 12px calc(14px + var(--safe-b));
+  background: linear-gradient(180deg, rgba(6, 3, 16, 0) 46%, rgba(6, 3, 16, .42) 74%, rgba(6, 3, 16, .72));
+}
+.stage-card {
+  width: 100%; max-width: 420px;
+  padding: 13px 16px 12px; border-radius: 20px;
+  background: linear-gradient(180deg, rgba(46, 28, 88, .97), rgba(16, 9, 38, .98));
+  box-shadow: 0 -4px 40px -18px #000, 0 26px 60px -30px #000, inset 0 1px 0 rgba(255, 255, 255, .09);
+}
+.stage-card .stage-who { margin-bottom: 3px; font-size: 11px; }
+.stage-card .stage-line { margin-top: 7px; font-size: 16px; }
+.stage-card .stage-line.small { font-size: 12.5px; }
+.stage-card .verdict { font-size: 23px; margin: 2px 0 0; }
+.stage-card .stage-effect { margin-top: 4px; font-size: 12.5px; }
+.stage-card .stage-sub { margin-top: 5px; font-size: 10px; }
+.stage-card .stage-spell .txt b { font-size: 18px; }
+.stage-card .die { --s: 56px; margin: 6px auto 0; }
+
+/* 펠트 매트 위의 홈과 숫자 — 초록 매트에 맞춘 색 */
+.surface .slot .recess {
+  background: radial-gradient(70% 66% at 50% 12%, #02060a 0%, #0b1a18 58%, #14261f 100%);
+  border: 1px solid rgba(0, 0, 0, .75);
+  box-shadow:
+    inset 0 5px 9px rgba(0, 0, 0, .92),
+    inset 0 -2px 0 rgba(255, 255, 255, .07),
+    0 1px 0 rgba(255, 255, 255, .05);
+}
+.surface .slot .carve { color: rgba(250, 244, 208, .30); }
+.surface .slot .cnt { color: rgba(214, 236, 220, .58); }
+.surface .slot .cnt b { color: #f8f2dc; }
+.surface .slot .mini { color: #b9e6cd; }
+.surface .secretrow .sl { color: rgba(214, 236, 220, .5); }
+.surface .diewrap small { color: rgba(214, 236, 220, .5); }
