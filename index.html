@@ -1074,6 +1074,189 @@ h1.title {
 .surface .slot .mini { color: #b9e6cd; }
 .surface .secretrow .sl { color: rgba(214, 236, 220, .5); }
 .surface .diewrap small { color: rgba(214, 236, 220, .5); }
+
+/* ============================================================
+   한 화면 맞춤 — 아이폰 세로(390×844)와 미니앱 웹뷰(390×740)에서
+   세로 스크롤 없이 탁자(상대·마법진·내 돌) + 주문 8버튼(2열×4행) +
+   한 줄 힌트가 모두 들어오도록 세로 길이를 화면 높이에 맞춰 줄인다.
+   값은 dvh 에 비례해 줄고(clamp) 화면이 낮을수록 더 조여지므로,
+   작은 폰에서도 판이 넘치지 않는다.
+   ============================================================ */
+:root {
+  --scr-gap: 8px;      /* 화면 칸 사이 */
+  --table-pad: 8px;    /* 탁자 안쪽 여백 */
+  --table-gap: 8px;    /* 탁자 위 세 패널 사이 */
+  --panel-pad: 6px;    /* 패널 위아래 여백 */
+  --rack-pad: 4px;     /* 돌 받침대 위아래 여백 */
+  --stone: 32px;       /* 돌 한 개(상대·내 손) */
+  --recess-h: 34px;    /* 마법진 홈 높이 */
+  --spell-h: 40px;     /* 주문 버튼 높이 */
+  --pod: 25px;         /* 비밀 돌 */
+}
+
+/* 뼈대 — 화면 높이를 꽉 채우는 세로 플렉스. 넘치면 곧 스크롤이므로 값이 중요하다 */
+.app {
+  display: flex; flex-direction: column;
+  min-height: 100dvh;
+  padding: calc(var(--safe-t) + 6px) 10px calc(8px + var(--safe-b));
+}
+.screen { gap: var(--scr-gap); }
+.screen.game { flex: 1 1 auto; min-height: 0; }
+.screen.game .col { gap: var(--scr-gap); }
+.screen.game .col.left { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+
+/* 폰 세로 — 컴팩트 값은 폰 폭에서만 (넓은 화면은 기존 2단 배치 그대로) */
+@media (max-width: 859px) {
+  :root {
+    --scr-gap: clamp(5px, 1.1dvh, 9px);
+    --table-pad: clamp(5px, 1.05dvh, 9px);
+    --table-gap: clamp(4px, 1dvh, 8px);
+    --panel-pad: clamp(4px, .85dvh, 6px);
+    --rack-pad: clamp(3px, .65dvh, 5px);
+    --stone: clamp(24px, 4.25dvh, 34px);
+    --recess-h: clamp(26px, 4.95dvh, 38px);
+    --spell-h: clamp(28px, 5.3dvh, 40px);
+    --pod: clamp(19px, 3.3dvh, 26px);
+  }
+
+  /* 턴바 */
+  .turnbar { padding: 0 1px; gap: 6px; }
+  .roundtag { font-size: 11px; padding: 2px 8px; }
+  .turntag { font-size: 11px; }
+  .icons { gap: 3px; }
+  .icobtn { width: 28px; height: 28px; border-radius: 9px; font-size: 13px; }
+
+  /* 탁자 — 남는 높이는 세 패널 사이로 고르게 나눈다 */
+  .tabletop {
+    flex: 1 1 auto; justify-content: space-between;
+    padding: var(--table-pad) var(--table-pad) calc(var(--table-pad) + 1px);
+    gap: var(--table-gap);
+    border-radius: 22px;
+  }
+  .tabletop::before { border-radius: 22px; }
+  .tabletop::after { inset: 6px; border-radius: 17px; }
+  .tabletop > .tablemat { inset: 7px; border-radius: 17px; outline-offset: -5px; }
+  .tabletop .panel { padding: var(--panel-pad) 9px; border-radius: 14px; }
+
+  /* 이름·생명·점수 한 줄 */
+  .prow { gap: 6px; }
+  .prow .pname { gap: 4px; }
+  .prow .pname b { font-size: 13.5px; max-width: 84px; }
+  .avatar { font-size: 14px; }
+  .badge { font-size: 9px; padding: 1px 5px; }
+  .hp i { font-size: 12.5px; }
+  .vp { gap: 3px; }
+  .vp .star { font-size: 10.5px; }
+  .vp .num { font-size: 13px; }
+  .vp .of { font-size: 9px; }
+
+  /* 돌 받침대 */
+  .rack { margin-top: 4px; padding: var(--rack-pad) 6px calc(var(--rack-pad) + 2px); border-radius: 11px; }
+  .rack .racklabel { left: 6px; top: -6px; }
+  .rack .stones { gap: 7px; }
+  .stone3d { width: var(--stone); height: var(--stone); }
+  .stone3d > .gem, .stone3d > .back { inset: 3px; }
+  .stone3d .s-shadow { bottom: -9px; height: 10px; }
+  .secrets { margin-top: 3px; min-height: 0; gap: 4px; }
+  .secrets .sl, .secrets .none { font-size: 9px; }
+
+  /* 마법진 */
+  .boardhead { margin-bottom: 0; gap: 6px; }
+  .boardhead b { font-size: 13px; }
+  .boardhead small { font-size: 9px; }
+  .piles { font-size: 9.5px; gap: 5px; }
+  .piles b { font-size: 10px; }
+  /* 남는 높이는 마법진 판이 가져간다 — 탁자 위에 빈 펠트가 남지 않게 */
+  .tabletop .seat.board-seat { display: flex; flex: 1 1 auto; min-height: 0; }
+  .tabletop .seat.board-seat > .board { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  .surface {
+    flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center;
+    margin-top: 4px; padding: 6px 6px 5px; border-radius: 13px;
+  }
+  .slots { gap: 5px; }
+  .slot { min-height: 0; gap: 2px; }
+  .slot .recess { height: var(--recess-h); border-radius: 9px; }
+  .slot .carve { font-size: 19px; }
+  .slot .mound { height: calc(var(--recess-h) - 8px); }
+  .slot .mound .stone3d { width: calc(var(--stone) - 7px); height: calc(var(--stone) - 7px); }
+  .slot .mound .stone3d + .stone3d { margin-left: -11px; }
+  .slot .cnt { font-size: 8.5px; }
+  .slot .cnt b { font-size: 11px; }
+  .slot .mini { font-size: 7.5px; }
+  .undershelf { margin-top: 5px; }
+  .secretrow { gap: 5px; }
+  .secretrow .sl { font-size: 8.5px; }
+  .pod { width: var(--pod); height: var(--pod); }
+  .pod .pstone { font-size: 11.5px; border-radius: 9px; }
+  .die.tdie { --s: calc(var(--pod) + 10px); }
+  .diewrap { gap: 4px; }
+  .diewrap small { font-size: 8px; }
+
+  /* 내 패널 — "4번 주문…" 안내는 내 돌 줄 안에 한 줄로 */
+  .mepanel .tip { margin: 3px 0 0; font-size: 9.5px; }
+
+  /* 주문 8버튼 (2열×4행) — 남는 높이는 버튼이 나눠 가져 탭하기 좋게 */
+  .screen.game .col.right { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .spells-panel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .spellgrid { flex: 1 1 auto; grid-auto-rows: minmax(0, 1fr); max-height: 232px; gap: 4px; }
+  .spell { padding: 3px 7px; min-height: var(--spell-h); gap: 6px; border-radius: 11px; }
+  .spell .gem.m { width: 25px; height: 25px; font-size: 13px; }
+  .spell .stx b { font-size: 12px; }
+  .spell .stx i { font-size: 9.5px; margin-top: 0; }
+  .spell .pct { right: 5px; top: 3px; font-size: 9px; }
+  .spells-panel { padding: var(--panel-pad) 7px calc(var(--panel-pad) + 1px); }
+
+  /* 한 줄 힌트·외치기 줄 */
+  .guideline { margin-top: 4px; padding: 4px 8px; min-height: 0; gap: 6px; border-radius: 10px; }
+  .guideline p { font-size: 10.5px; line-height: 1.3; }
+  .guideline .btn { padding: 5px 11px; font-size: 12px; border-radius: 9px; }
+  .guideline .btn.cast { padding: 5px 12px; }
+  .cancel { font-size: 11px; padding: 4px 9px; border-radius: 9px; }
+  .lastline { font-size: 9.5px; line-height: 1.3; }
+
+  /* 3D 화면(WebGL) HUD·띠도 같은 기준으로 */
+  .screen.game.deep3d { gap: 6px; min-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 14px); }
+  .hud { min-height: 28px; padding: 3px 9px; border-radius: 10px; }
+  .hud .pname b { font-size: 12.5px; }
+  .hud .hp i { font-size: 11.5px; }
+  .bchip { padding: 1px 0; border-radius: 8px; }
+  .bchip b { font-size: 11px; }
+  .bchip i { font-size: 8px; }
+}
+
+/* 낮은 화면(작은 폰·웹뷰 축소) — 고정값으로 한 번 더 조여 절대 넘치지 않게 */
+@media (max-width: 859px) and (max-height: 735px) {
+  :root {
+    --scr-gap: 6px; --table-pad: 5px; --table-gap: 5px; --panel-pad: 4px; --rack-pad: 4px;
+    --stone: 27px; --recess-h: 29px; --spell-h: 31px; --pod: 22px;
+  }
+  .spell .stx b { font-size: 11.5px; }
+  .spell .stx i { font-size: 9px; }
+  .guideline p { font-size: 10px; }
+}
+@media (max-width: 859px) and (max-height: 640px) {
+  :root {
+    --scr-gap: 4px; --table-pad: 4px; --table-gap: 4px; --panel-pad: 3px; --rack-pad: 3px;
+    --stone: 25px; --recess-h: 27px; --spell-h: 29px; --pod: 20px;
+  }
+  .app { padding-top: calc(var(--safe-t) + 3px); padding-bottom: calc(3px + var(--safe-b)); }
+  .prow .pname b { font-size: 12.5px; }
+  .spell .stx b { font-size: 10.5px; }
+  .spell .stx i { font-size: 8.5px; }
+  .guideline p { font-size: 9.5px; }
+  .slot .carve { font-size: 17px; }
+}
+@media (max-width: 859px) and (max-height: 590px) {
+  :root {
+    --scr-gap: 3px; --table-pad: 3px; --table-gap: 3px; --panel-pad: 3px; --rack-pad: 2px;
+    --stone: 22px; --recess-h: 23px; --spell-h: 25px; --pod: 18px;
+  }
+  .turnbar { padding: 0; }
+  .icobtn { width: 26px; height: 26px; }
+  .spell .stx i { display: none; }
+  .guideline { padding: 3px 7px; }
+  .guideline p { font-size: 9px; }
+}
 </style>
 </head>
 <body>
@@ -7387,7 +7570,7 @@ h1.title {
     if (sel) {
       var sp = Abraca.spellOf(sel);
       return '<div class="guideline">'
-        + '<p><b>' + sel + '번 ' + sp.name + '</b><br>이대로 외칠까요?</p>'
+        + '<p><b>' + sel + '번 ' + sp.name + '</b> · 이대로 외칠까요?</p>'
         + '<button class="cancel" data-act="cancel">취소</button>'
         + '<button class="btn primary cast" data-act="go">🪄 외치기!</button>'
         + '</div>';
@@ -7450,6 +7633,11 @@ h1.title {
       + '</div>';
   }
 
+  // 한 줄 힌트 — 말이 없을 때도 자리를 비워 두어 판이 위아래로 튀지 않게 한다
+  function lastLineHTML() {
+    return '<p class="lastline">' + (lastLine ? esc(lastLine) : '&nbsp;') + '</p>';
+  }
+
   function gameHTML() {
     if (S && S.mode === 'remote' && (S.phase === 'waiting' || S.phase === 'none' || !(S.you === 0 || S.you === 1))) {
       return waitingHTML();
@@ -7463,7 +7651,7 @@ h1.title {
         + '<div class="col left">'
         + hudHTML(1 - v, 'foe')
         + '<div class="scene-slot"><span class="scene-tip">↔ 끌어서 시점 · 돌을 눌러 자세히</span></div>'
-        + (lastLine ? '<p class="lastline">' + esc(lastLine) + '</p>' : '')
+        + lastLineHTML()
         + '</div>'
         + boardStripHTML(v)
         + '<div class="col right">' + hudHTML(v, 'me') + spellsHTML(v) + '</div>'
@@ -7474,7 +7662,7 @@ h1.title {
       + turnBarHTML()
       + '<div class="col left">'
       + tableHTML(v)
-      + (lastLine ? '<p class="lastline">' + esc(lastLine) + '</p>' : '')
+      + lastLineHTML()
       + '</div>'
       + '<div class="col right">' + spellsHTML(v) + '</div>'
       + '</div>';

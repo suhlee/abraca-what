@@ -582,7 +582,7 @@
     if (sel) {
       var sp = Abraca.spellOf(sel);
       return '<div class="guideline">'
-        + '<p><b>' + sel + '번 ' + sp.name + '</b><br>이대로 외칠까요?</p>'
+        + '<p><b>' + sel + '번 ' + sp.name + '</b> · 이대로 외칠까요?</p>'
         + '<button class="cancel" data-act="cancel">취소</button>'
         + '<button class="btn primary cast" data-act="go">🪄 외치기!</button>'
         + '</div>';
@@ -645,6 +645,11 @@
       + '</div>';
   }
 
+  // 한 줄 힌트 — 말이 없을 때도 자리를 비워 두어 판이 위아래로 튀지 않게 한다
+  function lastLineHTML() {
+    return '<p class="lastline">' + (lastLine ? esc(lastLine) : '&nbsp;') + '</p>';
+  }
+
   function gameHTML() {
     if (S && S.mode === 'remote' && (S.phase === 'waiting' || S.phase === 'none' || !(S.you === 0 || S.you === 1))) {
       return waitingHTML();
@@ -658,7 +663,7 @@
         + '<div class="col left">'
         + hudHTML(1 - v, 'foe')
         + '<div class="scene-slot"><span class="scene-tip">↔ 끌어서 시점 · 돌을 눌러 자세히</span></div>'
-        + (lastLine ? '<p class="lastline">' + esc(lastLine) + '</p>' : '')
+        + lastLineHTML()
         + '</div>'
         + boardStripHTML(v)
         + '<div class="col right">' + hudHTML(v, 'me') + spellsHTML(v) + '</div>'
@@ -669,7 +674,7 @@
       + turnBarHTML()
       + '<div class="col left">'
       + tableHTML(v)
-      + (lastLine ? '<p class="lastline">' + esc(lastLine) + '</p>' : '')
+      + lastLineHTML()
       + '</div>'
       + '<div class="col right">' + spellsHTML(v) + '</div>'
       + '</div>';

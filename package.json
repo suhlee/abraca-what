@@ -6,7 +6,7 @@
   "scripts": {
     "build": "python3 build.py",
     "sounds": "python3 tools/make_sounds.py && python3 tools/make_bgm.py",
-    "test": "python3 test/run_tests.py && python3 test/run_ui_tests.py && python3 test/test_sounds.py && python3 test/test_backend.py",
+    "test": "python3 test/run_tests.py && python3 test/run_ui_tests.py && python3 test/test_sounds.py && python3 test/test_backend.py && python3 test/test_layout.py",
     "test:browser": "python3 test/e2e_browser.py",
     "test:3d": "python3 test/e2e_3d.py",
     "test:remote": "python3 test/e2e_remote.py",
