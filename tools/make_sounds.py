@@ -279,8 +279,12 @@ def formant(x, freqs, gains):
     return out
 
 
-def pluck(freq, dur, tau=0.16, bright=0.62):
-    """하프시코드·피치카토 — 뜯는 순간의 딸깍과 빠르게 사라지는 배음."""
+def pluck(freq, dur, tau=0.16, bright=0.62, tick=0.30):
+    """하프시코드·피치카토·하프 — 뜯는 순간의 딸깍과 빠르게 사라지는 배음.
+
+    tick 은 뜯는 순간의 아주 짧은 잡음(현의 딱딱함). 잡음이 거슬리는 자리에서는
+    0.0 으로 두어 배음만 남긴다.
+    """
     n = n_of(dur)
     tt = np.arange(n) / SR
     out = np.zeros(n)
@@ -288,8 +292,10 @@ def pluck(freq, dur, tau=0.16, bright=0.62):
         out += (bright ** (k - 1)) / k * np.sin(TWO_PI * freq * k * tt + RNG.uniform(0, 0.4)) \
             * np.exp(-tt / max(tau / (k ** 0.7), 0.012))
     out *= np.clip(tt / 0.0015, 0.0, 1.0)
-    tick = highpass(noise(dur), 3200) * np.exp(-tt / 0.004)
-    return 0.85 * out + 0.30 * tick
+    if tick <= 0.0:
+        return 0.85 * out
+    noise_tick = highpass(noise(dur), 3200) * np.exp(-tt / 0.004)
+    return 0.85 * out + tick * noise_tick
 
 
 def glass(freq, dur=0.5, tau=0.12):
@@ -385,6 +391,57 @@ def timp(f, dur=0.9, tau=0.30):
         + 0.45 * lowpass(noise(dur), 320) * exp_env(dur, attack=0.002, tau=tau * 0.4)
 
 
+# ---------------------------------------------------------------- 맑은(잡음 없는) 악기
+#
+# 3·6·8번 주문은 폰 스피커에서 '지지지직' 하는 잡음이 거슬렸다. 원인은 바람·눈보라·
+# 기포를 만들던 백색/대역 잡음이었다. 아래 악기들은 사인·배음만 써서 같은 장면을
+# 맑게 표현한다. 배음은 8kHz 아래로 자른다(폰 스피커 대역, 치찰음 방지).
+
+def clean_bell(freq, dur, tau=0.30, partials=((1.0, 1.0), (2.0, 0.24), (3.0, 0.09)), cap=8000.0):
+    """잡음 없이 배음만 — 맑게 울리는 종."""
+    keep = tuple((m, g) for m, g in partials if freq * m <= cap)
+    return bell(freq, dur, tau=tau, partials=keep)
+
+
+def glock(freq, dur=0.80, tau=0.24):
+    """글로켄슈필 — 쇠 막대를 때린 영롱한 소리."""
+    return clean_bell(freq, dur, tau=tau, partials=((1.0, 1.0), (2.76, 0.22), (5.4, 0.05)))
+
+
+def kalimba(freq, dur=0.80, tau=0.28):
+    """칼림바 — 엄지로 튕긴 둥글고 맑은 소리."""
+    return clean_bell(freq, dur, tau=tau, partials=((1.0, 1.0), (3.01, 0.13), (5.9, 0.04)))
+
+
+def crystal(freq, dur=1.0, tau=0.44):
+    """크리스탈 벨 — 오래 남는 맑은 유리 울림(배음은 정수배로만)."""
+    return clean_bell(freq, dur, tau=tau, partials=((1.0, 1.0), (2.0, 0.17), (3.0, 0.06), (4.0, 0.025)))
+
+
+def flute(f0, f1, dur, attack=0.08, release=0.18, vib=0.006, harm=(1.0, 0.10, 0.04), curve=1.0):
+    """플루트·오카리나 — 잡음 없는 숨결 (사인 + 옅은 배음, 부드러운 비브라토)."""
+    n = n_of(dur)
+    f = vibrato(sweep(f0, f1, dur, curve=curve), dur, rate=5.0, depth=vib, delay=attack * 0.5)
+    out = np.zeros(n)
+    for k, g in enumerate(harm, start=1):
+        if np.max(f) * k > 8000:
+            break
+        out += g * np.sin(phase_of(f * k))
+    return out * adsr_env(dur, a=attack, d=0.12, s=0.82, r=release)
+
+
+def tone_tick(freq, dur=0.014, tau=0.005):
+    """잡음 없는 '톡' — 아주 짧은 사인 한 알 (유리·얼음이 부딪히는 순간)."""
+    n = n_of(dur)
+    tt = np.arange(n) / SR
+    return np.sin(TWO_PI * freq * tt) * np.exp(-tt / tau) * np.clip(tt / 0.0008, 0.0, 1.0)
+
+
+def pop(f0, f1, dur=0.08, tau=0.03, curve=0.6):
+    """물방울 '뾱' — 피치가 오르내리는 순수 사인."""
+    return sine(sweep(f0, f1, dur, curve=curve), dur) * exp_env(dur, attack=0.002, tau=tau)
+
+
 # 인코더(mp3)가 시작에 붙이는 지연 — 이만큼 앞을 비워 두었다가 저장할 때 덜어 낸다.
 # (측정: 300ms 에 둔 클릭이 디코딩 뒤 325ms 에 나온다 = 25ms)
 LEAD = 0.025
@@ -393,6 +450,27 @@ LEAD = 0.025
 def master(x, hp=46.0, lp=15500.0):
     """폰 스피커에서 또렷하게 — 들리지 않는 초저역과 초고역을 덜어 낸다."""
     return lowpass(highpass(x, hp), lp)
+
+
+def tame_peaks(x, thr=0.60, atk=0.004, rel=0.10):
+    """가장 센 순간만 둥글게 눌러, 전체 음량을 올릴 수 있게 한다.
+
+    아주 짧은 '톡'이 몇 개 겹치면 순간 피크만 높아져 RMS 음량을 못 올린다.
+    그 순간을 4~5dB 만 부드럽게 눌러 나머지를 키우는 리미터다.
+    """
+    x = np.asarray(x, dtype=float)
+    x = x / (peak(x) + 1e-9)
+    env = np.abs(x)
+    gain = np.ones(len(x))
+    r = math.exp(-1.0 / (rel * SR))
+    g = 0.0
+    for i in range(len(env)):
+        v = env[i]
+        g = v if v > g else r * g + (1.0 - r) * v
+        gain[i] = min(1.0, thr / max(g, 1e-9))
+    look = max(1, int(atk * SR))
+    gain = np.minimum.reduce([np.roll(gain, k) for k in range(0, look + 1)])
+    return x * gain
 
 
 class Track(object):
@@ -510,31 +588,38 @@ def s_spell3():
     """#3 바람의 정령 — 2.42s (게임 규칙: 내 생명을 회복)
     VFX: 0.00 바람 리본·구름·별이 화면을 쓸고 지나감 / 0.30 첫 고리
          1.20 큰 고리(회복의 정점) / 2.10 하트가 화면을 가득 채움.
+    소리: 거친 바람 잡음 대신 — 하프가 아래에서 위로 훑고, 플루트·오카리나가 바람을
+    타고 올라가며, 맑은 종이 고리를 맺는다. 잡음 성분은 하나도 넣지 않는다.
     """
     T = Track(2.42)
 
-    # 화면을 쓸고 가는 바람 두 겹 (아래→위로 부드럽게 솟는다)
-    T.add(wind(2.30, 260.0, 2200.0, curve=1.4, wobble=0.5), 0, 0.34)
-    T.add(wind(2.10, 900.0, 4800.0, curve=1.1, wobble=0.6), 120, 0.14)
-    T.add(whistle(520, 780, 1.0, curve=0.8, rate=4.2, depth=0.02, attack=0.15), 260, 0.10)
+    # 0.00 하프 상행 글리산도 — 바람이 아래에서 위로 쓸고 지나간다
+    for i, f in enumerate((261.63, 329.63, 392.00, 523.25, 659.25, 783.99, 1046.50)):
+        T.add(pluck(f, 1.10, tau=0.32, bright=0.50, tick=0.0), 30 + i * 62, 0.115 - i * 0.008)
 
-    # 0.30 첫 고리 — 회오리가 맺힌다
-    T.add(bell(659.25, 1.0, tau=0.30), 300, 0.26)
-    T.add(whistle(392, 523.25, 0.6, curve=0.7, attack=0.08), 300, 0.10)
+    # 0.10 플루트가 바람을 타고 올라간다 (연출 '바람이 분다')
+    T.add(flute(392.00, 659.25, 1.15, attack=0.10, vib=0.007), 100, 0.26)
 
-    # 0.60·0.90·1.50 반짝이는 하트 (VFX 의 heart·star)
-    for at, f, g in ((600, 880.0, 0.10), (900, 1174.7, 0.08), (1500, 987.8, 0.09)):
-        T.add(glass(f, 0.8, tau=0.22), at, g)
+    # 0.30 첫 고리 — 오카리나가 받아 주고 맑은 종이 맺힌다
+    T.add(flute(523.25, 587.33, 0.90, attack=0.07, vib=0.005, harm=(1.0, 0.12, 0.05)), 300, 0.17)
+    T.add(clean_bell(659.25, 1.10, tau=0.40), 300, 0.22)
 
-    # 1.20 회복의 정점 — 큰 고리
-    T.add(bell(783.99, 1.25, tau=0.38), 1200, 0.30)
-    T.add(bell(1046.5, 1.10, tau=0.30), 1230, 0.18)
-    T.add(whistle(523.25, 659.25, 0.7, curve=0.7, attack=0.10), 1180, 0.10)
+    # 0.60·0.90·1.50 반짝이는 별 (VFX 의 heart·star)
+    for at, f, g in ((600, 1046.50, 0.11), (900, 1318.51, 0.09), (1500, 1174.66, 0.09)):
+        T.add(kalimba(f, 0.90, tau=0.30), at, g)
 
-    # 2.10 하트가 가득 — 마지막 반짝임
-    T.add(shard_cloud(0.30, 9, 2400, 7600), 2100, 0.08)
-    T.add(bell(1318.5, 0.9, tau=0.26), 2100, 0.10)
-    return T.done(tail=0.10)
+    # 1.20 회복의 정점 — 하프가 다시 훑고 올라가 큰 화음이 맺힌다
+    for i, f in enumerate((523.25, 659.25, 783.99, 1046.50, 1318.51)):
+        T.add(pluck(f, 1.20, tau=0.38, bright=0.48, tick=0.0), 1120 + i * 34, 0.10)
+    T.add(crystal(783.99, 1.30, tau=0.52), 1200, 0.26)
+    T.add(crystal(1046.50, 1.20, tau=0.44), 1225, 0.16)
+    T.add(flute(659.25, 783.99, 0.80, attack=0.08, vib=0.006), 1180, 0.15)
+
+    # 2.10 하트가 화면을 가득 — 칼림바가 통통 떨어지며 반짝인다
+    for i, f in enumerate((1318.51, 1174.66, 1046.50, 880.00)):
+        T.add(kalimba(f, 0.70, tau=0.26), 2100 + i * 55, 0.095 - i * 0.013)
+    T.add(crystal(1567.98, 0.90, tau=0.34), 2100, 0.11)
+    return tame_peaks(T.done(tail=0.10))
 
 
 def s_spell4():
@@ -596,29 +681,43 @@ def s_spell6():
     """#6 눈보라 폭풍 — 2.42s
     VFX: 0.00 눈보라가 화면을 휘돈다 / 0.42 첫 고리 / 1.12 상대가 얼어붙는다(큰 파편)
          1.70 잔 파편이 흩어진다.
+    소리: 날카로운 고역 바람·파편 잡음 대신 — 글로켄슈필·실로폰·크리스탈 벨이 눈보라를
+    만들고, 얼어붙는 순간은 짧은 '톡' 세 알과 얼음 종 화음으로 맑게 친다.
     """
     T = Track(2.42)
 
-    # 0.00~1.10 몰아치는 눈보라 (찬 바람이 점점 세진다)
-    T.add(wind(2.20, 320.0, 3000.0, curve=0.9, wobble=0.6), 0, 0.38)
-    T.add(wind(1.60, 1600.0, 6800.0, curve=0.7, wobble=0.55), 60, 0.16)
-    T.add(whistle(1400, 2400, 1.05, curve=0.6, rate=6.5, depth=0.04, attack=0.25), 100, 0.10)
+    # 0.00 차가운 결정이 위에서 내려온다 — 글로켄슈필 하강 + 긴 얼음 울림
+    for i, f in enumerate((2093.00, 1864.66, 1567.98, 1318.51, 1046.50)):
+        T.add(glock(f, 0.85, tau=0.26), 20 + i * 48, 0.20 - i * 0.018)
+    T.add(crystal(1046.50, 1.60, tau=0.70), 30, 0.16)
+
+    # 0.10 눈보라가 휘돈다 — 실로폰이 빠르게 오르내린다 (잡음 없이)
+    scale = (1046.50, 1174.66, 1318.51, 1567.98, 1760.00, 2093.00)
+    for i in range(10):
+        f = scale[i] if i < 6 else scale[10 - i]
+        T.add(glock(f, 0.42, tau=0.16), 100 + i * 96, 0.085)
 
     # 0.42 첫 고리 — 눈보라가 소용돌이친다
-    T.add(glass(1244.5, 0.9, tau=0.22), 420, 0.18)
+    T.add(glock(1244.51, 1.00, tau=0.30), 420, 0.26)
+    T.add(crystal(1864.66, 0.90, tau=0.40), 440, 0.16)
 
-    # 1.12 얼어붙는다 — 얼음이 갈라지는 날카로운 소리 + 유리 파편 + 얼음 화음
-    T.add(click_burst(0.03, tone=5200, tau=0.006), 1120, 0.50)
-    T.add(highpass(noise(0.35), 4200) * exp_env(0.35, attack=0.001, tau=0.06), 1120, 0.40)
-    T.add(boom(0.55, 240, 80, tau=0.14), 1120, 0.45)
-    T.add(shard_cloud(1.0, 26, 2200, 9500, 0.008, 0.055), 1125, 0.20)
-    for i, f in enumerate((1046.5, 1244.5, 1568.0, 2093.0)):
-        T.add(glass(f, 1.0, tau=0.26), 1130 + i * 18, 0.12)
+    # 1.12 얼어붙는다 — 짧은 '톡' 세 알이 겹치고 얼음 종 화음이 터진다
+    for f in (2637.02, 3135.96, 3520.00):
+        T.add(tone_tick(f, 0.022, tau=0.007), 1120, 0.15)
+    T.add(boom(0.60, 240, 80, tau=0.16), 1120, 0.34)
+    for i, f in enumerate((1046.50, 1244.51, 1567.98, 2093.00)):
+        T.add(crystal(f, 1.10, tau=0.40), 1122 + i * 14, 0.13)
+    # 얼음이 갈라지는 조각들 — 잡음 대신 아주 짧은 음 여러 개
+    for i in range(16):
+        f = (2093.00, 2349.32, 2637.02, 3135.96, 3520.00)[i % 5] * RNG.uniform(0.98, 1.02)
+        T.add(tone_tick(f, RNG.uniform(0.03, 0.06), tau=RNG.uniform(0.005, 0.011)),
+              1124 + RNG.uniform(0, 0.24), RNG.uniform(0.05, 0.11))
 
-    # 1.70 잔 파편
-    T.add(shard_cloud(0.55, 12, 3000, 9000), 1700, 0.07)
-    T.add(glass(2637.0, 0.6, tau=0.14), 1700, 0.05)
-    return T.done(tail=0.10)
+    # 1.70 잔 파편이 흩어진다 — 글로켄슈필이 위에서 아래로, 끝에 또각
+    for i, f in enumerate((2637.02, 2349.32, 2093.00, 1760.00, 1567.98)):
+        T.add(glock(f, 0.55, tau=0.18), 1700 + i * 45, 0.15 - i * 0.018)
+    T.add(tone_tick(2793.83, 0.024, tau=0.007), 1700, 0.09)
+    return tame_peaks(T.done(tail=0.10))
 
 
 def s_spell7():
@@ -657,35 +756,45 @@ def s_spell8():
     """#8 치유의 물약 — 2.42s
     VFX: 0.00 병이 떠올라 끓는다 / 1.25 병이 터진다(유리 파편 + 회복 오라)
          1.75 회복의 물결 / 2.20 하트가 피어오른다.
+    소리: 노이즈성 거품 대신 — 순수 사인 물방울 '뾱·뾱·뾱'(피치가 올라간다)과
+    칼림바·하프 아르페지오, 따뜻한 회복 화음으로 깨끗하게.
     """
     T = Track(2.42)
 
-    # 0.00~1.20 보글보글 끓는 물약 + 신비로운 화음
-    gl = np.zeros(n_of(1.25))
-    for _ in range(34):
-        f0 = RNG.uniform(320, 900)
-        seg = bubble(f0, f0 * RNG.uniform(1.6, 3.2), RNG.uniform(0.05, 0.12), RNG.uniform(0.012, 0.03))
-        place(gl, norm(seg, RNG.uniform(0.12, 0.5)), RNG.uniform(0.02, 1.18))
-    T.add(gl, 0, 0.42)
-    T.add(bandpass(noise(1.20), 500.0, 3000.0) * exp_env(1.20, attack=0.25, tau=0.9), 0, 0.10)
-    for i, f in enumerate((523.25, 659.25, 783.99)):
-        T.add(sine(f, 1.2) * adsr_env(1.2, a=0.3, d=0.2, s=0.7, r=0.4), 60 + i * 40, 0.07)
+    # 0.00 물약이 끓는다 — 물방울이 점점 높은 음으로 '뾱·뾱·뾱'
+    for i in range(13):
+        at = 40 + i * 86 + RNG.uniform(-10, 10)
+        f0 = 300.0 + 24.0 * i
+        T.add(pop(f0, f0 * RNG.uniform(1.5, 1.9), 0.075, tau=0.028), at, 0.30 - 0.012 * i)
 
-    # 1.25 병이 터진다 — 유리 파편 + 톡
-    T.add(click_burst(0.05, tone=4200, tau=0.010), 1250, 0.44)
-    T.add(highpass(noise(0.40), 3600) * exp_env(0.40, attack=0.001, tau=0.08), 1250, 0.30)
-    T.add(shard_cloud(0.85, 22, 2400, 9500, 0.008, 0.06), 1255, 0.20)
-    T.add(bubble(900, 300, 0.14, 0.05), 1265, 0.20)
+    # 0.15 따뜻한 화음이 병을 감싼다 (사인만)
+    for i, f in enumerate((523.25, 659.25, 783.99)):
+        T.add(sine(f, 1.10) * adsr_env(1.10, a=0.30, d=0.2, s=0.78, r=0.35), 150 + i * 30, 0.055)
+
+    # 0.45~ 칼림바 아르페지오 — 물약이 반짝인다
+    for i, f in enumerate((783.99, 1046.50, 1318.51, 1046.50)):
+        T.add(kalimba(f, 0.80, tau=0.30), 450 + i * 150, 0.085)
+
+    # 1.25 병이 터진다 — 잡음 없는 '톡'과 맑은 유리 종 화음
+    for f in (2637.02, 3135.96):
+        T.add(tone_tick(f, 0.022, tau=0.006), 1250, 0.20)
+    T.add(pop(900.0, 300.0, 0.16, tau=0.055), 1250, 0.26)
+    for i, f in enumerate((523.25, 659.25, 783.99, 1046.50)):
+        T.add(crystal(f, 1.15, tau=0.42), 1252 + i * 12, 0.16 - i * 0.02)
 
     # 1.30~ 회복의 차임 (따뜻하게 올라가는 네 음)
-    for i, f in enumerate((523.25, 659.25, 783.99, 1046.5)):
-        T.add(bell(f, 1.10, tau=0.34), 1300 + i * 95, 0.24 - i * 0.02)
+    for i, f in enumerate((523.25, 659.25, 783.99, 1046.50)):
+        T.add(clean_bell(f, 1.10, tau=0.40), 1300 + i * 95, 0.22 - i * 0.03)
 
-    # 1.75 회복의 물결 · 2.20 하트
-    T.add(whistle(523.25, 783.99, 0.55, curve=0.8, attack=0.12), 1750, 0.10)
-    T.add(glass(1568.0, 0.9, tau=0.24), 2200, 0.14)
-    T.add(shard_cloud(0.40, 10, 2600, 8000), 2200, 0.09)
-    return T.done(tail=0.10)
+    # 1.75 회복의 물결 — 하프가 위로 훑는다
+    for i, f in enumerate((523.25, 659.25, 783.99, 1046.50)):
+        T.add(pluck(f, 0.90, tau=0.30, bright=0.50, tick=0.0), 1750 + i * 55, 0.085)
+
+    # 2.20 하트가 피어오른다 — 칼림바·크리스탈 반짝임
+    for i, f in enumerate((1318.51, 1567.98, 2093.00)):
+        T.add(kalimba(f, 0.70, tau=0.26), 2200 + i * 50, 0.075 - i * 0.012)
+    T.add(crystal(1567.98, 0.95, tau=0.36), 2200, 0.11)
+    return tame_peaks(T.done(tail=0.10))
 
 
 def s_fail():

@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""아브라카왓 배경 음악 — '마법사 대결(Wizard Duel)' 8마디 루프.
+"""아브라카왓 배경 음악 — '신나는 마법 대결(Wizard Duel)' 12마디 루프.
 
-하프시코드의 빠른 아르페지오, 첼레스타의 신비로운 선율, 피치카토 현악의
-걸음걸이, 은은한 팀파니가 만드는 몽환적이면서 긴장감 있는 루프다. 마법
-효과음(2.4초)이 겹쳐도 음악이 소리를 덮지 않도록 음량을 낮게 잡고, 끝과
-처음을 이어 붙였을 때 티가 나지 않도록 모든 소리를 '둥근 자리(wrap)'에
-놓고 리버브도 원형 합성곱으로 감는다.
+C 장조의 밝은 126BPM. 마림바가 통통 튀는 주제를 연주하고, 피치카토·스타카토
+현악이 8분음표 반짝이는 발걸음을 만들며, 글로켄슈필이 위에서 반짝인다. 킥·셰이커·
+탐이 리듬을 굴리고, 낮은 현악이 통통 튀는 베이스를 받친다. 마지막 마디의 탐 필이
+루프 첫 박을 밀어 주며 처음으로 되돌아간다.
+
+마법 효과음(2.4초)이 겹쳐도 음악이 소리를 덮지 않도록 음량은 낮게 잡고, 끝과 처음을
+이어 붙였을 때 티가 나지 않도록 모든 소리를 '둥근 자리(wrap)'에 놓고 리버브도 원형
+합성곱으로 감는다.
 
     python3 tools/make_bgm.py
 """
@@ -21,52 +24,80 @@ import numpy as np
 SR = 44100
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "sounds"
-RNG = np.random.default_rng(20251215)
+RNG = np.random.default_rng(20251216)
 
-BPM = 96.0
-BEAT = 60.0 / BPM            # 0.625s
-BAR = BEAT * 4               # 2.5s
-BARS = 8
-LOOP = BAR * BARS            # 20.0s
+BPM = 126.0
+BEAT = 60.0 / BPM            # 0.476s
+BAR = BEAT * 4               # 1.905s
+BARS = 12
+LOOP = BAR * BARS            # 22.86s
 N = int(round(LOOP * SR))
 SIX = BEAT / 4               # 16분음표
 TWO_PI = 2.0 * math.pi
 
-# 마법 대결의 화성 — Am 에서 시작해 E7(속화음)로 끝나 처음 Am 으로 되돌아온다.
-# 마디마다 G#(이끔음)과 반음 상행선이 긴장을 만든다.
+
+def hz(midi):
+    return 440.0 * 2.0 ** ((midi - 69) / 12.0)
+
+
+# ---------------------------------------------------------------- 화성
+# 밝은 장조 진행. I–V–vi–IV 로 달리다가 마지막 두 마디에서 G7 → C 로 되돌아온다.
+# (루트, 화음 세 성부(중간 음역), 베이스 음)
 CHORDS = [
-    ("Am",   [220.00, 261.63, 329.63, 440.00], 110.00),   # A3 C4 E4 A4 / A2
-    ("Am/G", [196.00, 261.63, 329.63, 440.00], 98.00),    # G3 C4 E4 A4 / G2
-    ("F",    [174.61, 261.63, 349.23, 440.00], 87.31),    # F3 C4 F4 A4 / F2
-    ("E7",   [164.81, 207.65, 246.94, 329.63], 82.41),    # E3 G#3 B3 E4 / E2
-    ("Dm",   [146.83, 220.00, 261.63, 349.23], 73.42),    # D3 A3 C4 F4 / D2
-    ("Am",   [220.00, 261.63, 329.63, 440.00], 110.00),
-    ("F",    [174.61, 220.00, 261.63, 349.23], 87.31),
-    ("E7",   [164.81, 207.65, 246.93, 311.13], 82.41),    # 마지막은 Eb4 로 더 날카롭게
+    ("C",  [60, 64, 67], 48),
+    ("G",  [59, 62, 67], 43),
+    ("Am", [60, 64, 69], 45),
+    ("F",  [60, 65, 69], 41),
+    ("C",  [60, 64, 67], 48),
+    ("G",  [59, 62, 67], 43),
+    ("F",  [60, 65, 69], 41),
+    ("G",  [59, 62, 67], 43),
+    ("Am", [60, 64, 69], 45),
+    ("F",  [60, 65, 69], 41),
+    ("G7", [59, 62, 65], 43),
+    ("C",  [60, 64, 67], 48),
 ]
 
-# 하프시코드 16분음표 아르페지오 (화음 위 인덱스, None 은 쉼)
-PATTERNS = [
-    [0, 2, 1, 3, 2, 1, 3, 2, 0, 2, 1, 3, 2, 3, 1, 2],
-    [0, 2, 1, 3, 2, 3, 1, 2, 0, 2, 1, 3, 2, 1, 3, None],
-    [0, 2, 1, 3, 2, 1, 3, 2, 0, 3, 1, 2, 3, 2, 1, None],
-    [0, 2, 1, 3, 2, 3, 1, 2, 0, 2, 1, 3, 2, 3, 2, 1],
-    [0, 2, 1, 3, 2, 1, 3, 2, 0, 2, 1, 3, 2, 3, 1, None],
-    [0, 2, 1, 3, 2, 3, 1, 2, 0, 2, 3, 1, 2, 1, 3, 2],
-    [0, 2, 1, 3, 2, 1, 3, 2, 0, 3, 1, 2, 3, 1, 2, None],
-    [0, 2, 1, 3, 2, 3, 1, 2, 0, 2, 1, 3, 2, 1, 3, 2],   # 끝까지 이어져 루프로 넘어간다
+# 마림바 주제 — 마디마다 (16분음표 자리, 미디 음). 통통 튀는 8분음표 중심에
+# 당김음(3·6·11·14)을 섞어 걸음걸이가 굴러가게 한다.
+MELODY = [
+    [(0, 72), (2, 76), (4, 79), (6, 84), (8, 83), (10, 79), (12, 81), (14, 79)],
+    [(0, 74), (2, 79), (4, 83), (6, 86), (8, 86), (10, 83), (12, 79), (14, 74)],
+    [(0, 72), (2, 76), (4, 81), (6, 84), (8, 88), (10, 84), (12, 81), (14, 76)],
+    [(0, 72), (2, 77), (4, 81), (6, 84), (8, 81), (10, 84), (12, 86), (14, 84)],
+    [(0, 72), (2, 76), (4, 79), (6, 84), (8, 83), (10, 79), (12, 81), (14, 79)],
+    [(0, 74), (2, 79), (4, 83), (6, 86), (8, 86), (10, 83), (12, 79), (14, 74)],
+    [(0, 77), (2, 81), (4, 84), (6, 81), (8, 84), (10, 81), (12, 79), (14, 77)],
+    [(0, 79), (2, 83), (4, 86), (6, 91), (8, 90), (10, 86), (12, 83), (14, 79)],
+    [(0, 81), (2, 84), (4, 88), (6, 86), (8, 84), (10, 81), (12, 84), (14, 88)],
+    [(0, 84), (2, 81), (4, 77), (6, 81), (8, 84), (10, 86), (12, 84), (14, 81)],
+    [(0, 79), (2, 83), (4, 86), (6, 83), (8, 84), (10, 86), (12, 88), (14, 86)],
+    [(0, 91), (2, 88), (4, 84), (6, 86), (8, 84), (10, 81), (12, 79), (14, 76)],
 ]
 
-# 첼레스타 선율 (16분음표 자리, 주파수) — 묻고 답하는 두 마디 짜리 마디들
-MELODY = {
-    1: [(0, 659.25), (6, 783.99)],
-    3: [(0, 987.77), (4, 830.61), (10, 659.25)],
-    5: [(0, 1174.66), (6, 1046.50)],
-    7: [(0, 987.77), (4, 830.61), (8, 698.46), (12, 659.25)],
-}
+# 글로켄슈필 반짝임 — 마디마다 조금씩 다른 세 자리 (16분음표 자리, 미디 음)
+SPARKLE = [
+    [(3, 91), (11, 96)],
+    [(3, 95), (13, 98)],
+    [(7, 96), (15, 93)],
+    [(3, 93), (11, 96)],
+    [(3, 91), (11, 96)],
+    [(7, 98), (13, 95)],
+    [(3, 96), (11, 93)],
+    [(7, 95), (15, 98)],
+    [(3, 96), (11, 93)],
+    [(7, 93), (13, 96)],
+    [(3, 95), (11, 98)],
+    [(7, 96), (13, 91)],
+]
 
-# 팀파니 — 마디 첫 박(낮게), 마지막 마디 끝에는 굴리는 소리로 다음 판을 연다
-TIMP = {0: 110.0, 2: 87.31, 4: 73.42, 6: 87.31 }
+# 피치카토 현악이 튕기는 반짝이는 발걸음 — (16분음표 자리, 화음 인덱스)
+PIZZ_STEPS = [
+    (2, 1), (3, 2), (6, 0), (7, 2), (10, 1), (11, 2), (14, 0), (15, 1),
+]
+
+# 스타카토 현악 — 세 박마다 짧게 밀어 주는 화음 (16분음표 자리)
+STAB_STEPS = [(0, 0.9), (6, 0.6), (8, 0.75), (14, 0.6)]
 
 
 # ---------------------------------------------------------------- 도구
@@ -102,11 +133,13 @@ def fade_edges(x, ms_in, ms_out):
     return x
 
 
-def bell(freq, dur, amp=1.0, tau=0.55, partials=((1.0, 1.0), (2.0, 0.35), (3.01, 0.14))):
+def bell(freq, dur, amp=1.0, tau=0.55, partials=((1.0, 1.0), (2.0, 0.35), (3.01, 0.14)), cap=9000.0):
     n = n_of(dur)
     tt = np.arange(n) / SR
     out = np.zeros(n)
     for mult, gain in partials:
+        if freq * mult > cap:
+            continue
         out += gain * np.sin(TWO_PI * freq * mult * tt + RNG.uniform(0, 0.2)) * np.exp(-tt / (tau / mult ** 0.5))
     out *= np.clip(tt / 0.006, 0.0, 1.0)
     return amp * out
@@ -128,88 +161,134 @@ def soft_highpass(x, fc=90.0, order=2):
 
 # ---------------------------------------------------------------- 악기
 
-def harpsichord(freq, dur=0.55, amp=1.0, bright=0.72):
-    """하프시코드 — 뜯는 순간의 딸깍과 빠르게 사라지는 밝은 배음."""
-    n = n_of(dur)
-    tt = np.arange(n) / SR
-    out = np.zeros(n)
-    for k in range(1, 10):
-        out += (bright ** (k - 1)) / (k ** 0.6) * np.sin(TWO_PI * freq * k * tt + RNG.uniform(0, 0.5)) \
-            * np.exp(-tt / (0.24 / (k ** 0.55)))
-    out += 0.22 * np.sin(TWO_PI * freq * 1.0016 * tt) * np.exp(-tt / 0.30)   # 두 줄의 미세한 어긋남
-    out *= np.clip(tt / 0.0016, 0.0, 1.0)
-    tick = soft_highpass(RNG.standard_normal(n), 3000) * np.exp(-tt / 0.003)
-    return amp * (0.78 * out + 0.28 * tick)
+def marimba(freq, dur=0.55, amp=1.0):
+    """마림바 — 나무를 딱 때린 통통 튀는 음 (4배음이 강하다)."""
+    return amp * bell(freq, dur, 1.0, tau=0.22,
+                      partials=((1.0, 1.0), (3.98, 0.32), (9.2, 0.06)), cap=7800.0)
 
 
-def celesta(freq, dur=1.4, amp=1.0):
+def glock(freq, dur=0.85, amp=1.0):
+    """글로켄슈필 — 쇠 막대를 때린 맑은 반짝임."""
+    return amp * bell(freq, dur, 1.0, tau=0.30,
+                      partials=((1.0, 1.0), (2.76, 0.26), (5.4, 0.07)), cap=8200.0)
+
+
+def celesta(freq, dur=1.1, amp=1.0):
     """첼레스타 — 맑고 둥근 금속 건반."""
-    return amp * bell(freq, dur, 1.0, tau=0.62,
-                      partials=((1.0, 1.0), (2.0, 0.26), (3.01, 0.10), (4.2, 0.05)))
+    return amp * bell(freq, dur, 1.0, tau=0.45,
+                      partials=((1.0, 1.0), (2.0, 0.22), (3.0, 0.08), (4.2, 0.03)), cap=8200.0)
 
 
-def pizz(freq, dur=0.50, amp=1.0):
-    """피치카토 현악 — 손끝으로 튕긴 짧은 저음."""
+def pizz(freq, dur=0.42, amp=1.0):
+    """피치카토 현악 — 손끝으로 튕긴 짧고 동그란 음."""
     n = n_of(dur)
     tt = np.arange(n) / SR
     out = np.zeros(n)
     for k in range(1, 7):
-        out += (0.60 ** (k - 1)) / k * np.sin(TWO_PI * freq * k * tt) * np.exp(-tt / (0.16 / (k ** 0.7)))
-    skin = soft_lowpass(RNG.standard_normal(n), 1400) * np.exp(-tt / 0.02) * 0.22
-    return amp * (0.9 * out * np.clip(tt / 0.002, 0.0, 1.0) + skin)
+        if freq * k > 7000:
+            break
+        out += (0.55 ** (k - 1)) / k * np.sin(TWO_PI * freq * k * tt) * np.exp(-tt / (0.15 / (k ** 0.7)))
+    return amp * out * np.clip(tt / 0.0025, 0.0, 1.0)
 
 
-def timp(freq, dur=1.0, amp=1.0):
-    """팀파니 — 가죽을 두드린 낮은 북."""
+def staccato(freq, dur=0.20, amp=1.0):
+    """스타카토 현악 — 짧게 그은 활. 부드러운 톱니파를 3kHz 로 눌러 따뜻하게."""
     n = n_of(dur)
     tt = np.arange(n) / SR
-    f = freq * (1.0 + 0.55 * np.exp(-tt / 0.05))
-    body = np.sin(np.cumsum(TWO_PI * f / SR)) * np.exp(-tt / 0.22)
-    skin = soft_lowpass(RNG.standard_normal(n), 420) * np.exp(-tt / 0.045) * 0.55
-    return amp * (body + skin)
-
-
-def mystic_bell(freq, dur=2.4, amp=1.0):
-    """신비로운 종 — 오래 남는 비화성 배음."""
-    return amp * bell(freq, dur, 1.0, tau=0.90,
-                      partials=((1.0, 1.0), (2.01, 0.28), (2.99, 0.12), (4.17, 0.06)))
-
-
-def pad_note(freq, dur, amp=1.0, attack=0.7, release=0.9):
-    n = n_of(dur)
-    tt = np.arange(n) / SR
-    vib = 1.0 + 0.0022 * np.sin(TWO_PI * 4.4 * tt + RNG.uniform(0, 6))
     out = np.zeros(n)
-    for det in (-0.0015, 0.0, 0.0018):
-        f = freq * (1.0 + det) * vib
-        out += np.sin(TWO_PI * np.cumsum(f) / SR)
-        out += 0.18 * np.sin(TWO_PI * np.cumsum(f * 2) / SR)
-    out /= 3.0
-    env = np.ones(n)
-    a = min(n // 2, int(attack * SR))
-    r = min(n // 2, int(release * SR))
-    if a > 1:
-        env[:a] = np.linspace(0.0, 1.0, a) ** 1.6
-    if r > 1:
-        env[-r:] *= np.linspace(1.0, 0.0, r) ** 1.4
-    env *= 0.86 + 0.14 * np.sin(TWO_PI * tt / max(dur, 0.1) + RNG.uniform(0, 6))
-    return amp * out * env
+    for k in range(1, 12):
+        if freq * k > 7000:
+            break
+        out += np.sin(TWO_PI * freq * k * tt + RNG.uniform(0, 0.4)) / (k ** 1.15)
+    vib = 1.0 + 0.004 * np.sin(TWO_PI * 5.2 * tt)
+    out = out * vib
+    out *= np.clip(tt / 0.008, 0.0, 1.0) * np.exp(-tt / 0.11)
+    fade_edges(out, 2.0, 30.0)
+    return amp * soft_lowpass(out, 3200)
+
+
+def bass_pluck(freq, dur=0.36, amp=1.0):
+    """통통 튀는 낮은 현악 — 폰 스피커가 내는 대역에 2배음을 살짝 얹는다."""
+    n = n_of(dur)
+    tt = np.arange(n) / SR
+    out = np.zeros(n)
+    for k in range(1, 6):
+        if freq * k > 3000:
+            break
+        out += np.sin(TWO_PI * freq * k * tt) / (k ** 1.3)
+    out += 0.35 * np.sin(TWO_PI * freq * 2 * tt)
+    out *= np.clip(tt / 0.004, 0.0, 1.0) * np.exp(-tt / 0.16)
+    return amp * out
+
+
+def kick(freq=112.0, dur=0.26, amp=1.0):
+    """킥 — 짧게 떨어지는 둥근 북."""
+    n = n_of(dur)
+    tt = np.arange(n) / SR
+    f = freq * (1.0 + 0.7 * np.exp(-tt / 0.030))
+    body = np.sin(np.cumsum(TWO_PI * f / SR)) * np.exp(-tt / 0.085)
+    knock = np.sin(TWO_PI * 430.0 * tt) * np.exp(-tt / 0.012) * 0.25
+    return amp * (body + knock)
+
+
+def tom(freq, dur=0.32, amp=1.0):
+    """탐 — 마지막 마디의 필을 굴리는 북."""
+    n = n_of(dur)
+    tt = np.arange(n) / SR
+    f = freq * (1.0 + 0.45 * np.exp(-tt / 0.035))
+    body = np.sin(np.cumsum(TWO_PI * f / SR)) * np.exp(-tt / 0.11)
+    return amp * (body + 0.18 * np.sin(TWO_PI * freq * 2.2 * tt) * np.exp(-tt / 0.05))
+
+
+def shaker(dur=0.055, amp=1.0, high=0.35):
+    """셰이커 — '칫' 하고 짧게 흔들리는 잡음. 아주 짧고 작게만 쓴다."""
+    n = n_of(dur)
+    tt = np.arange(n) / SR
+    x = RNG.standard_normal(n)
+    spec = np.fft.rfft(x)
+    f = np.fft.rfftfreq(n, 1.0 / SR)
+    band = 1.0 / np.sqrt(1.0 + (2600.0 / np.maximum(f, 1.0)) ** 4) / np.sqrt(1.0 + (f / 9000.0) ** 2)
+    x = np.fft.irfft(spec * band, n=n)
+    x /= (np.max(np.abs(x)) + 1e-9)
+    env = np.clip(tt / 0.003, 0.0, 1.0) * np.exp(-tt / 0.016)
+    return amp * high * x * env
+
+
+def tambourine(dur=0.22, amp=1.0):
+    """탬버린 — 쟁그랑, 두 번 흔들린다."""
+    n = n_of(dur)
+    tt = np.arange(n) / SR
+    out = np.zeros(n)
+    for off, g in ((0.0, 1.0), (0.045, 0.55), (0.085, 0.3)):
+        seg = np.zeros(n)
+        i = int(off * SR)
+        k = min(n - i, n_of(0.12))
+        s = RNG.standard_normal(k)
+        spec = np.fft.rfft(s)
+        f = np.fft.rfftfreq(k, 1.0 / SR)
+        band = 1.0 / np.sqrt(1.0 + (3400.0 / np.maximum(f, 1.0)) ** 4) / np.sqrt(1.0 + (f / 11000.0) ** 2)
+        s = np.fft.irfft(spec * band, n=k)
+        s /= (np.max(np.abs(s)) + 1e-9)
+        se = np.arange(k) / SR
+        seg[i:i + k] = s * np.exp(-se / 0.045)
+        out += g * seg
+    return amp * out
 
 
 # ---------------------------------------------------------------- 잔향 · 공기
 
-def reverb_ir(seconds=1.3, tau=0.36, predelay=0.02):
+def reverb_ir(seconds=1.15, tau=0.30, predelay=0.018):
     n = n_of(seconds)
     tt = np.arange(n) / SR
     ir = RNG.standard_normal(n) * np.exp(-tt / tau)
-    ir = soft_lowpass(ir, 5200)
+    ir = soft_lowpass(ir, 6000)
     fade_edges(ir, 1.0, 40.0)
     pre = int(predelay * SR)
     ir = np.concatenate([np.zeros(pre), ir])
     return ir / (np.sqrt(np.sum(ir ** 2)) + 1e-9)
 
 
-def circ_reverb(x, wet=0.30, ir=None):
+def circ_reverb(x, wet=0.22, ir=None):
     """원형 합성곱 — 리버브 꼬리가 곡 끝에서 시작점으로 감긴다."""
     ir = ir if ir is not None else reverb_ir()
     n = len(x)
@@ -219,24 +298,6 @@ def circ_reverb(x, wet=0.30, ir=None):
     tail = full[n:n + len(ir) - 1]
     out[:len(tail)] += tail
     return (1.0 - wet) * x + wet * out * 3.0
-
-
-def airy_noise(level=0.010):
-    """앞뒤를 교차 페이드해 이어 붙이는 공기 소리."""
-    x = RNG.standard_normal(N)
-    spec = np.fft.rfft(x)
-    f = np.fft.rfftfreq(N, 1.0 / SR)
-    band = 1.0 / np.sqrt(1.0 + (3000.0 / np.maximum(f, 1)) ** 4) / np.sqrt(1.0 + (f / 9000.0) ** 4)
-    x = np.fft.irfft(spec * band, n=N)
-    x /= (np.max(np.abs(x)) + 1e-9)
-    tt = np.arange(N) / SR
-    x *= 0.55 + 0.45 * np.sin(TWO_PI * 4 * tt / LOOP) ** 2
-    k = int(0.7 * SR)
-    a, b = x[:k].copy(), x[-k:].copy()
-    ramp = np.linspace(0, 1, k) * (math.pi / 2)
-    x[:k] = a * np.sin(ramp) + b * np.cos(ramp)
-    x[-k:] = 0.0
-    return level * x
 
 
 # ---------------------------------------------------------------- 음량 다듬기
@@ -259,7 +320,7 @@ def soft_level(x, target_db=-21.0, strength=0.6, win=0.25):
     return x * gain
 
 
-def level_bars(x, strength=0.75):
+def level_bars(x, strength=0.6):
     nb = BARS
     span = len(x) / nb
     rms = []
@@ -270,7 +331,7 @@ def level_bars(x, strength=0.75):
     rms = np.array(rms)
     target = np.exp(np.mean(np.log(rms)))
     gain_bar = (target / rms) ** strength
-    gain_bar = np.clip(gain_bar, 0.72, 1.45)
+    gain_bar = np.clip(gain_bar, 0.78, 1.35)
     centers = (np.arange(nb) + 0.5) * span
     pos = np.arange(len(x))
     gain = np.interp(pos, centers, gain_bar, period=len(x))
@@ -281,67 +342,81 @@ def level_bars(x, strength=0.75):
 
 def make_bgm():
     out = np.zeros(N)
-    tt = np.arange(N) / SR
 
-    for b, (name, notes, bass) in enumerate(CHORDS):
+    for b, (name, chord, bass) in enumerate(CHORDS):
         at = b * BAR
 
-        # 1) 하프시코드 — 16분음표 아르페지오가 대결의 발걸음이 된다
-        for step, idx in enumerate(PATTERNS[b]):
-            if idx is None:
-                continue
-            # 하프시코드는 한 옥타브 위에서 — 폰 스피커가 잘 내는 440~1.3kHz 대역
-            f = notes[idx] * (3.0 if step % 8 == 6 else 2.0)
-            accent = 0.110 if step % 4 == 0 else (0.072 if step % 2 == 0 else 0.052)
-            amp = accent * (0.86 + 0.28 * RNG.random())
-            place_wrap(out, harpsichord(f, 0.42, amp=amp), at + step * SIX)
+        # 1) 마림바 주제 — 통통 튀는 걸음걸이
+        for step, midi in MELODY[b]:
+            f = hz(midi)
+            accent = 0.150 if step % 4 == 0 else 0.115
+            amp = accent * (0.90 + 0.20 * RNG.random())
+            place_wrap(out, marimba(f, 0.52, amp=amp), at + step * SIX)
+            # 같은 음을 옥타브 아래에서 살짝 받쳐 나무 울림을 두껍게
+            place_wrap(out, marimba(f / 2, 0.40, amp=amp * 0.28), at + step * SIX)
 
-        # 2) 피치카토 — 낮은 걸음 (1 · 2.5 · 3 · 4.5 박)
-        place_wrap(out, pizz(bass, 0.60, amp=0.075), at)
-        place_wrap(out, pizz(bass * 1.5, 0.45, amp=0.042), at + BEAT * 1.5)
-        place_wrap(out, pizz(bass, 0.45, amp=0.048), at + BEAT * 2)
-        place_wrap(out, pizz(notes[0] / 2, 0.45, amp=0.036), at + BEAT * 3.5)
+        # 2) 글로켄슈필 반짝임 — 위에서 '짤랑'
+        for step, midi in SPARKLE[b]:
+            place_wrap(out, glock(hz(midi), 0.70, amp=0.030), at + step * SIX)
 
-        # 3) 낮게 깔리는 패드 — 마디를 넘어 겹친다
-        place_wrap(out, pad_note(notes[0], BAR * 1.15, amp=0.020, attack=0.55, release=0.75), at)
-        place_wrap(out, pad_note(notes[0] * 2, BAR * 1.05, amp=0.010, attack=0.60, release=0.70), at)
+        # 3) 피치카토 현악 — 반짝이는 발걸음 (화음 성부를 튕긴다)
+        for step, idx in PIZZ_STEPS:
+            f = hz(chord[idx] + 12)
+            place_wrap(out, pizz(f, 0.34, amp=0.052 if step % 4 else 0.040), at + step * SIX)
 
-        # 4) 팀파니 — 마디 첫 박에 낮게 울린다
-        if b in TIMP:
-            place_wrap(out, timp(TIMP[b], 1.10, amp=0.050), at + 0.01)
+        # 4) 스타카토 현악 — 세 박마다 짧게 밀어 주는 화음
+        for step, g in STAB_STEPS:
+            for i, midi in enumerate(chord):
+                place_wrap(out, staccato(hz(midi), 0.19, amp=0.030 * g * (1.0 - 0.18 * i)),
+                           at + step * SIX)
 
-        # 5) 신비로운 종 — 두 마디에 한 번, 위에서 반짝인다
+        # 5) 통통 튀는 베이스 — 1 · 2.5 · 3 · 4.5 박 + 옥타브 튕김
+        place_wrap(out, bass_pluck(hz(bass), 0.40, amp=0.115), at)
+        place_wrap(out, bass_pluck(hz(bass + 7), 0.30, amp=0.070), at + BEAT * 1.5)
+        place_wrap(out, bass_pluck(hz(bass), 0.32, amp=0.085), at + BEAT * 2)
+        place_wrap(out, bass_pluck(hz(bass + 12), 0.30, amp=0.060), at + BEAT * 3.5)
+
+        # 6) 킥 — 첫 박과 셋째 박, 그리고 마지막 16분음표의 당김
+        place_wrap(out, kick(112.0, 0.26, amp=0.30), at)
+        place_wrap(out, kick(104.0, 0.24, amp=0.22), at + BEAT * 2)
         if b % 2 == 1:
-            f = (1318.5, 1760.0, 1568.0, 2093.0)[(b // 2) % 4]
-            place_wrap(out, mystic_bell(f, 2.2, amp=0.020), at + BEAT * 1.25)
+            place_wrap(out, kick(100.0, 0.20, amp=0.13), at + BEAT * 3.5)
 
-        # 6) 첼레스타 선율 — 묻고 답하는 마법사의 주문
-        for step, f in MELODY.get(b, []):
-            place_wrap(out, celesta(f, 1.30, amp=0.060), at + step * SIX)
+        # 7) 셰이커 — 8분음표마다 아주 작게 흔들린다 (리듬의 결)
+        for step in range(0, 16, 2):
+            place_wrap(out, shaker(0.055, amp=0.075 if step % 4 else 0.10), at + step * SIX)
 
-    # 7) 마지막 마디 끝 — 팀파니 굴림이 루프 첫 박을 밀어 준다 (이음매를 잇는 힘)
-    for i, step in enumerate(range(8, 16)):
-        amp = 0.020 + 0.005 * i
-        place_wrap(out, timp(82.41, 0.35, amp=amp), 7 * BAR + step * SIX)
+        # 8) 탬버린 — 두 마디에 한 번, 둘째 박에서 쟁그랑
+        if b % 2 == 1:
+            place_wrap(out, tambourine(0.20, amp=0.055), at + BEAT)
 
-    # 8) 낮은 숨 — 루프 안에서 정수로 도는 느린 출렁임
-    drone = np.sin(TWO_PI * 55.0 * tt) + 0.5 * np.sin(TWO_PI * 110.0 * tt + 0.7)
-    drone *= 0.013 * (0.65 + 0.35 * np.sin(TWO_PI * 4 * tt / LOOP + 1.2))
-    out += drone
+        # 9) 마지막 마디 — 탐 필과 위로 솟는 반짝임이 처음 마디로 굴러 들어간다
+        if b == BARS - 1:
+            for i, step in enumerate(range(8, 16)):
+                f = (196.0, 174.6, 155.6, 130.8)[i % 4]
+                place_wrap(out, tom(f, 0.26, amp=0.09 + 0.012 * i), at + step * SIX)
+            place_wrap(out, kick(96.0, 0.22, amp=0.18), at + BEAT * 3.5)
+            # 끝까지 소리가 남도록: 마지막 박에 글로켄슈필이 위로 달리고 화음이 깔린다
+            for i, midi in enumerate((84, 86, 88, 91, 93, 96)):
+                place_wrap(out, glock(hz(midi), 0.45, amp=0.032 + 0.004 * i), at + (10 + i) * SIX)
+            for i, midi in enumerate((chord[0] + 12, chord[1] + 12, chord[2] + 12)):
+                place_wrap(out, celesta(hz(midi), 1.30, amp=0.030), at + 12 * SIX + i * 0.010)
+            place_wrap(out, bass_pluck(hz(bass), 0.42, amp=0.10), at + BEAT * 3.5)
 
-    # 9) 공기 소리
-    out += airy_noise(0.012)
+        # 10) 두 마디에 한 번 위에서 반짝이는 첼레스타 화음
+        if b % 4 == 0:
+            for i, midi in enumerate((chord[0] + 24, chord[1] + 24, chord[2] + 24)):
+                place_wrap(out, celesta(hz(midi), 0.95, amp=0.022), at + i * 0.012)
 
-    # 10) 다듬기 — 폰 스피커에서 부드럽고, 효과음을 덮지 않을 만큼만
-    out = soft_lowpass(out, 4200, 2)
-    out = soft_highpass(out, 70.0)
-    out = circ_reverb(out, wet=0.26)
-    out = soft_lowpass(out, 4600, 1)
+    # 11) 다듬기 — 폰 스피커에서 밝고 또렷하게, 효과음을 덮지 않을 만큼만
+    out = soft_lowpass(out, 6800, 2)
+    out = soft_highpass(out, 95.0)
+    out = circ_reverb(out, wet=0.20)
     out = level_bars(out)
-    out = soft_level(out, target_db=-21.5, strength=0.6)
+    out = soft_level(out, target_db=-21.5, strength=0.55)
     peak = np.max(np.abs(out))
-    out = out * (0.78 / (peak + 1e-9))
-    out = np.tanh(out * 1.25) / 1.25
+    out = out * (0.80 / (peak + 1e-9))
+    out = np.tanh(out * 1.15) / 1.15
     return out
 
 
@@ -379,12 +454,18 @@ def report(mp3):
     jump = np.max(np.abs(np.diff(x)))
     a = 20 * math.log10(np.sqrt(np.mean(x[:int(0.2 * SR)] ** 2)) + 1e-12)
     b = 20 * math.log10(np.sqrt(np.mean(x[-int(0.2 * SR):] ** 2)) + 1e-12)
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+    freqs = np.fft.rfftfreq(len(x), 1.0 / SR)
+    band = (freqs >= 400) & (freqs <= 4000)
+    share = 100.0 * float(spec[band].sum()) / (float(spec.sum()) + 1e-12)
+    centroid = float((spec * freqs).sum() / (float(spec.sum()) + 1e-12))
     print(f"bgm.mp3  {dur:.2f}s  {mp3.stat().st_size / 1024:.0f}KB  "
           f"peak {peak_db:.1f}dB  rms {rms_db:.1f}dB  이음매 {seam:.4f} (최대 샘플간 차 {jump:.3f})  "
-          f"앞 {a:.1f}dB / 뒤 {b:.1f}dB")
+          f"앞 {a:.1f}dB / 뒤 {b:.1f}dB  400~4kHz {share:.0f}%  중심 {centroid:.0f}Hz")
     return {"duration": round(dur, 2), "kb": round(mp3.stat().st_size / 1024, 1),
             "peak_db": round(peak_db, 1), "rms_db": round(rms_db, 1),
-            "seam": round(seam, 5), "start_rms_db": round(a, 1), "end_rms_db": round(b, 1)}
+            "seam": round(seam, 5), "start_rms_db": round(a, 1), "end_rms_db": round(b, 1),
+            "band_400_4k_pct": round(share, 1), "centroid_hz": round(centroid)}
 
 
 def main():

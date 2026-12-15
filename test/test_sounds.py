@@ -142,16 +142,20 @@ def check_bgm():
     if spread > 3.5:
         fails.append(f"bgm: 음량 기복이 큼 (표준편차 {spread:.1f}dB)")
 
-    # 마법 대결다운 '박동'이 있는가 — 하프시코드·피치카토가 만드는 잔 리듬.
-    # 과도(onset) 세기의 자기상관이 8분음표(0.31초) 자리에서 올라서면 리듬이 산다.
+    # 마법 대결다운 '박동'이 있는가 — 마림바·피치카토·셰이커가 만드는 잔 리듬.
+    # 과도(onset) 세기의 자기상관이 이 곡의 16분음표·8분음표 자리에서 올라서면 리듬이 산다.
+    # 자리는 make_bgm.BPM 을 따라가므로, 템포를 바꾸면 재는 자리도 같이 옮겨 간다.
+    import make_bgm
     t, f = onsets(x, 1024, 128)
     env = np.array([f[i:i + 8].mean() for i in range(0, len(f) - 8, 8)])
     env = env - env.mean()
     ac = np.correlate(env, env, "full")[len(env) - 1:]
     ac = ac / (ac[0] + 1e-12)
     sr_eff = 44100.0 / (128 * 8)
-    pulse16 = float(ac[int(0.15625 * sr_eff)])
-    pulse8 = float(ac[int(0.3125 * sr_eff)])
+    sixteenth = 60.0 / make_bgm.BPM / 4.0
+    eighth = sixteenth * 2.0
+    pulse16 = float(ac[int(round(sixteenth * sr_eff))])
+    pulse8 = float(ac[int(round(eighth * sr_eff))])
     if max(pulse16, pulse8) < 0.15:
         fails.append(f"bgm: 박동이 모자람 (16분 {pulse16:.2f} / 8분 {pulse8:.2f})")
     # 음색: 밝은 뜯는 소리와 종이 살아 있어야 한다 (폰 스피커가 내는 400~4kHz)
@@ -209,6 +213,39 @@ def main():
         beats = check_sync(n, decode(p))
         if beats:
             sync_rows[n] = beats
+
+    # 3·6·8번 주문은 '지지지직' 하는 잡음이 없어야 한다 (사용자 피드백으로 다시 지은 소리).
+    #  잡음은 폰 스피커에서 치찰음으로 들린다. 재는 것: 5kHz 위 에너지 비율과 2.5~10kHz
+    #  대역의 스펙트럼 평탄도(잡음은 1 에 가깝고, 배음은 뾰족해 0 에 가깝다).
+    def hiss(x):
+        import numpy as np
+        n, hop = 2048, 1024
+        win = np.hanning(n)
+        flat, energy = [], []
+        hi, total = 0.0, 0.0
+        freqs = np.fft.rfftfreq(n, 1.0 / 44100.0)
+        for i in range(0, max(1, len(x) - n), hop):
+            seg = x[i:i + n] * win
+            spec = np.abs(np.fft.rfft(seg)) ** 2 + 1e-20
+            band = spec[(freqs >= 2500) & (freqs <= 10000)]
+            flat.append(float(np.exp(np.mean(np.log(band))) / np.mean(band)))
+            energy.append(float(np.mean(seg ** 2)) + 1e-20)
+            hi += float(spec[freqs >= 6000].sum())
+            total += float(spec.sum())
+        flat = np.array(flat)
+        loud = 10 * np.log10(np.array(energy))
+        keep = loud > loud.max() - 35.0     # 들리는 부분만 본다 (조용한 꼬리는 재지 않음)
+        return float(flat[keep].mean()), 100.0 * hi / (total + 1e-20)
+
+    for n in ("spell3", "spell6", "spell8"):
+        p = ROOT / "sounds" / (n + ".mp3")
+        if not p.exists():
+            continue
+        flat_mean, hiss_pct = hiss(decode(p))
+        if flat_mean > 0.15:
+            fails.append(f"{n}: 잡음 성분이 남음 (2.5~10kHz 평탄도 {flat_mean:.2f})")
+        if hiss_pct > 0.6:
+            fails.append(f"{n}: 고역 잡음이 많음 (6kHz 위 {hiss_pct:.2f}%)")
 
     # 주문 8개의 소리가 서로 다른 파일인가 (해시까지 다름)
     import hashlib
