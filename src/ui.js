@@ -65,17 +65,30 @@
     spell7: 'sounds/spell7.mp3',
     spell8: 'sounds/spell8.mp3',
     fail: 'sounds/fail.mp3',
-    dice: 'sounds/dice.mp3',
+    damage: 'sounds/damage.mp3',
+    heal: 'sounds/heal.mp3',
+    win: 'sounds/win.mp3',
+    lose: 'sounds/lose.mp3',
     victory: 'sounds/victory.mp3',
+    turn: 'sounds/turn.mp3',
+    stone: 'sounds/stone.mp3',
+    dice: 'sounds/dice.mp3',
     click: 'sounds/click.mp3',
     start: 'sounds/start.mp3'
   };
   // 주문 8가지가 저마다 다른 소리를 낸다(#1/#7, #3/#8 도 서로 다른 파일)
   var SPELL_SOUND = { 1: 'spell1', 2: 'spell2', 3: 'spell3', 4: 'spell4', 5: 'spell5', 6: 'spell6', 7: 'spell7', 8: 'spell8' };
   var KIND_SOUND = {
-    tap: 'click', pick: 'click', slot: 'click', go: 'click',
-    die: 'dice', bad: 'fail', win: 'victory', start: 'start'
+    tap: 'click', pick: 'stone', slot: 'click', go: 'click',
+    die: 'dice', bad: 'fail', hit: 'damage', heal: 'heal',
+    turn: 'turn', win: 'win', lose: 'lose', victory: 'victory', start: 'start'
   };
+
+  // 주문 연출(vfx.js 의 cue)에서 화면이 크게 터지는 시각 — 피격·회복 소리를
+  // 주문 소리와 같은 프레임에 얹는다. 연출 길이는 2.4초(CHAR_MS).
+  var SPELL_MS = { 1: 2420, 2: 2420, 3: 2420, 4: 2420, 5: 2420, 6: 2420, 7: 2420, 8: 2420 };
+  var SPELL_HIT_MS = { 1: 1130, 2: 2050, 5: 980, 6: 1120, 7: 1180 };
+  var SPELL_HEAL_MS = { 3: 1200, 8: 1400 };
 
   var pool = null;
   var unlockState = 0;   // 0 시도 전, 1 시도 중, 2 됨
@@ -126,7 +139,7 @@
     startBgm();
   }
 
-  function playFile(key) {
+  function playFile(key, vol) {
     var files = audioFiles();
     var a = files[key];
     if (!a || typeof a.play !== 'function') return false;
@@ -134,7 +147,7 @@
       a.pause();
       a.currentTime = 0;
       a.muted = false;
-      a.volume = 1;
+      a.volume = (typeof vol === 'number') ? Math.max(0, Math.min(1, vol)) : 1;
       var pr = a.play();
       if (pr && pr.catch) pr.catch(function () { toneFallback(key); });
       return true;
@@ -191,26 +204,38 @@
     else tone(520, 0.07, 'triangle', 0, 0.05);
   }
 
-  function sfx(kind) {
+  function sfx(kind, vol) {
     if (!opts.sound || !kind) return;
-    if (SFX_FILES[kind]) { if (playFile(kind)) return; }
+    if (SFX_FILES[kind]) { if (playFile(kind, vol)) return; }
     var key = KIND_SOUND[kind];
-    if (key && SFX_FILES[key]) { if (playFile(key)) return; }
+    if (key && SFX_FILES[key]) { if (playFile(key, vol)) return; }
     toneFallback(key || kind);
+  }
+
+  // 연출의 한 장면에 소리를 맞춰 놓는다 (ms 뒤에 울린다)
+  function sfxAt(kind, ms, vol) {
+    if (!opts.sound || !kind) return;
+    var wait = Math.max(0, ms | 0);
+    if (!wait) { sfx(kind, vol); return; }
+    setTimeout(function () { if (opts.sound) sfx(kind, vol); }, wait);
   }
 
   function spellSfx(n) {
     var key = SPELL_SOUND[n];
     if (!key) return;
     sfx(key);
+    // 마법 소리가 주인공이 되도록 배경 음악을 연출 길이만큼 낮춘다
+    duckBgm(SPELL_MS[n] || 2320);
   }
 
   /* ---------- 배경 음악 ---------- */
 
   var BGM_FILE = 'sounds/bgm.mp3';
-  var BGM_VOL = 0.45;
+  var BGM_VOL = 0.42;      // 마법사 대결 음악 — 효과음 아래에 깔리는 크기
+  var BGM_DUCK = 0.14;     // 주문 연출 동안 확 낮춰 효과음을 또렷하게
   var bgmEl = null;
   var bgmFade = null;
+  var duckTimer = null;    // 이 타이머가 살아 있는 동안은 ducked 상태
 
   function bgmAudio() {
     if (bgmEl) return bgmEl;
@@ -249,7 +274,22 @@
         var pr = a.play();
         if (pr && pr.catch) pr.catch(function () {});
       }
-      fadeBgm(BGM_VOL, 1400);
+      if (!duckTimer) fadeBgm(BGM_VOL, 1400);
+    } catch (e) {}
+  }
+
+  // 주문 연출(2.4초) 동안 배경 음악을 낮춰 두었다가 천천히 되돌린다
+  function duckBgm(ms) {
+    if (!opts.sound || !opts.bgm) return;
+    var a = bgmAudio();
+    if (!a || a.paused) return;
+    try {
+      fadeBgm(BGM_DUCK, 130);
+      if (duckTimer) clearTimeout(duckTimer);
+      duckTimer = setTimeout(function () {
+        duckTimer = null;
+        if (opts.sound && opts.bgm) fadeBgm(BGM_VOL, 460);
+      }, Math.max(400, ms | 0));
     } catch (e) {}
   }
 
@@ -257,6 +297,7 @@
     var a = bgmAudio();
     if (!a) return;
     if (bgmFade) { clearInterval(bgmFade); bgmFade = null; }
+    if (duckTimer) { clearTimeout(duckTimer); duckTimer = null; }
     try { a.pause(); } catch (e) {}
   }
 
@@ -1012,10 +1053,40 @@
       if (ev.hpDelta[1] > 0) floatOver(1, '+' + ev.hpDelta[1], true);
     }
     castVfx(ev);
-    if (ev.kind === 'miss' || ev.kind === 'chainFail') sfx('fail');
-    else if (ev.spell) spellSfx(ev.spell);
+    if (ev.kind === 'miss' || ev.kind === 'chainFail') {
+      sfx('fail');
+      // 빗나간 주문이 내 생명을 앗아간다 — 연기가 걷힐 즈음 퍽 (VFX fail 1.5초)
+      if ((ev.hpDelta && ev.hpDelta[0] < 0) || (ev.hpDelta && ev.hpDelta[1] < 0)) sfxAt('damage', 260, 0.75);
+    } else if (ev.spell) {
+      spellSfx(ev.spell);
+      // 앗아간 생명은 그 마법이 터지는 프레임에, 되찾은 생명은 회복의 차임에
+      if (ev.hits && ev.hits.length && SPELL_HIT_MS[ev.spell]) sfxAt('damage', SPELL_HIT_MS[ev.spell], 0.55);
+      if (ev.heals && ev.heals.length && SPELL_HEAL_MS[ev.spell]) sfxAt('heal', SPELL_HEAL_MS[ev.spell], 0.52);
+    }
     // 4번이 성공하면 비밀 돌이 탁자 위에서 3D로 뒤집혀 숫자를 보여 준다
     if (ev.spell === 4 && ev.success && ev.secret !== null && ev.secret !== undefined) showPeek(ev.secret);
+  }
+
+  // 이 폰을 든 사람이 이겼는가 — AI·원격은 자리(seat)로 가른다
+  function localWins() {
+    if (!S) return true;
+    var w = S.winner === 1 ? 1 : 0;
+    if (S.mode === 'ai') return w === 0;
+    if (S.mode === 'remote') return w === viewer();
+    return true;   // 한 폰을 같이 쓰는 2인 — 두 사람이 함께 보는 자리
+  }
+
+  // 게임이 끝났을 때: 이기면 팡파르, 지면 아쉬운 하강음
+  function endSfx() {
+    if (!S) return;
+    if (localWins()) {
+      sfx('win');
+      sparkle(16);
+      if (window.AbracaVfx) window.AbracaVfx.cast('win', {});
+    } else {
+      sfx('lose');
+      if (window.AbracaVfx) window.AbracaVfx.cast('fail', {});
+    }
   }
 
   function showPeek(n) {
@@ -1343,7 +1414,7 @@
     if (typeof d.seq === 'number') rseq = d.seq;
     rRoundShown = -1;
     lastLine = S.round + '판 시작!';
-    if (S.phase === 'gameEnd') { sfx('victory'); sparkle(16); if (window.AbracaVfx) window.AbracaVfx.cast('win', {}); }
+    if (S.phase === 'gameEnd') { endSfx(); }
     paint();
     startPoll();
   }
@@ -1513,6 +1584,7 @@
       if (S.turn === 1) { aiTurn(); }
       return;
     }
+    sfx('turn');       // 폰을 건네는 순간의 짧은 바람과 두 음
     paint();
     showVeil();
   }
@@ -1566,7 +1638,7 @@
     var res = Abraca.nextRound(S);
     if (!res) return;
     paint();
-    if (res.kind === 'gameEnd') { sfx('victory'); sparkle(16); if (window.AbracaVfx) window.AbracaVfx.cast('win', {}); return; }
+    if (res.kind === 'gameEnd') { endSfx(); return; }
     sel = null;
     lastLine = res.round + '판 시작!';
     advance();
@@ -1589,7 +1661,7 @@
     if (S.turn !== viewer()) return;
     if (!S.easy && S.lastCast !== null && n < S.lastCast) { sfx('bad'); return; }
     sel = (sel === n) ? null : n;
-    sfx('tap');
+    sfx(sel ? 'stone' : 'click');
     paint();
   }
 
@@ -1781,7 +1853,7 @@
       notice: function () { return rNotice; }, poll: startPoll, stop: stopPoll
     },
     vfxOf: function (ev) { castVfx(ev); return window.AbracaVfx ? window.AbracaVfx.stats() : null; },
-    _t: { effectText: effectText, stageResult: stageResult, stageCast: stageCast, stageRoll: stageRoll, dieHTML: dieHTML, lineFor: lineFor, openContinue: openContinue, castVfx: castVfx, spellSfx: spellSfx, anchor: anchorPt, react: react, showPeek: showPeek, dieFaces: dieFaces },
+    _t: { effectText: effectText, stageResult: stageResult, stageCast: stageCast, stageRoll: stageRoll, dieHTML: dieHTML, lineFor: lineFor, openContinue: openContinue, castVfx: castVfx, spellSfx: spellSfx, anchor: anchorPt, react: react, showPeek: showPeek, dieFaces: dieFaces, endSfx: endSfx, duckBgm: duckBgm, localWins: localWins },
     html: {
       start: startHTML, game: gameHTML, end: endHTML, rulesSheet: function () { openRules(); return sheet.innerHTML; },
       slotSheet: function (n) { openSlot(n); return sheet.innerHTML; },

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """효과음 파일과 빌드 결과 검사.
 
-- sounds/*.mp3 11개가 실제로 재생 가능한 mp3인지 (ffprobe: 코덱·길이·채널·음량)
-- index.html 이 캔버스 연출과 소리 파일을 제대로 품고 있는지
+- sounds/*.mp3 19개가 실제로 재생 가능한 mp3인지 (ffprobe: 코덱·길이·채널·음량)
+- 주문 소리가 vfx.js 의 연출 시각(cue)과 실제로 맞물리는지 — mp3 를 다시 풀어
+  각 장면에 소리(과도·음량 상승)가 있는지 잰다
+- index.html 이 캔버스 연출과 소리 파일, 동작별 소리를 제대로 품고 있는지
 """
 import json
 import pathlib
@@ -11,8 +13,11 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
 SPELLS = [f"spell{i}" for i in range(1, 9)]
-NAMES = SPELLS + ["fail", "dice", "victory", "click", "start"]
+ACTIONS = ["fail", "damage", "heal", "win", "lose", "victory", "turn", "stone", "dice", "click", "start"]
+NAMES = SPELLS + ACTIONS
 BGM = "bgm"
 # 주문 → 소리 (게임 규칙과 맞물린 표) — 주문마다 저마다 다른 파일
 SPELL_SOUND = {i: f"spell{i}" for i in range(1, 9)}
@@ -48,6 +53,53 @@ def decode(path):
         check=True, capture_output=True,
     ).stdout
     return np.frombuffer(raw, dtype="<i2").astype(float) / 32768.0
+
+
+def onsets(x, n=1024, hop=128):
+    """스펙트럼 과도(onset) — 소리가 '터지는' 순간들."""
+    import numpy as np
+    win = np.hanning(n)
+    pad = np.concatenate([x, np.zeros(n)])
+    times, flux = [], []
+    prev = None
+    for i in range(0, max(1, len(x) - hop), hop):
+        mag = np.abs(np.fft.rfft(pad[i:i + n] * win))
+        if prev is not None:
+            d = mag - prev
+            flux.append(float(np.sum(d[d > 0])))
+            times.append((i + n / 2) / 44100.0)
+        prev = mag
+    return np.array(times), np.array(flux)
+
+
+def check_sync(name, x):
+    """vfx.js 의 연출 시각에 실제로 소리가 나는지 — SYNC 표와 대조."""
+    import make_sounds
+    meta = make_sounds.SYNC.get(name)
+    if not meta:
+        fails.append(f"{name}: SYNC 표에 없다")
+        return None
+    t, f = onsets(x)
+    gmax = float(f.max()) or 1.0
+    beat_rows = []
+    for label, ms in meta["beats"]:
+        w = (t >= ms / 1000.0 - 0.07) & (t <= ms / 1000.0 + 0.07)
+        v = float(f[w].max()) / gmax if w.any() else 0.0
+        beat_rows.append({"at": ms, "label": label, "onset": round(v, 2)})
+        if v < 0.18:
+            fails.append(f"{name}: {label} {ms}ms 에 소리가 약함 (과도 {v:.2f})")
+    # 화면이 가장 크게 터지는 순간에 가장 센 소리
+    if meta.get("impact") is not None:
+        ms = meta["impact"]
+        w = (t >= ms / 1000.0 - 0.09) & (t <= ms / 1000.0 + 0.09)
+        v = float(f[w].max()) / gmax if w.any() else 0.0
+        if v < 0.80:
+            fails.append(f"{name}: 타격 {ms}ms 과도 {v:.2f} — 연출의 정점과 어긋남")
+    # 길이는 연출(2.4초)과 같은 자리에서 끝나야 한다
+    dur = len(x) / 44100.0
+    if abs(dur - meta["ms"] / 1000.0) > 0.35:
+        fails.append(f"{name}: 길이 {dur:.2f}s — 연출 {meta['ms']}ms 와 차이")
+    return beat_rows
 
 
 def check_bgm():
@@ -89,14 +141,41 @@ def check_bgm():
     spread = float(np.std(levels))
     if spread > 3.5:
         fails.append(f"bgm: 음량 기복이 큼 (표준편차 {spread:.1f}dB)")
+
+    # 마법 대결다운 '박동'이 있는가 — 하프시코드·피치카토가 만드는 잔 리듬.
+    # 과도(onset) 세기의 자기상관이 8분음표(0.31초) 자리에서 올라서면 리듬이 산다.
+    t, f = onsets(x, 1024, 128)
+    env = np.array([f[i:i + 8].mean() for i in range(0, len(f) - 8, 8)])
+    env = env - env.mean()
+    ac = np.correlate(env, env, "full")[len(env) - 1:]
+    ac = ac / (ac[0] + 1e-12)
+    sr_eff = 44100.0 / (128 * 8)
+    pulse16 = float(ac[int(0.15625 * sr_eff)])
+    pulse8 = float(ac[int(0.3125 * sr_eff)])
+    if max(pulse16, pulse8) < 0.15:
+        fails.append(f"bgm: 박동이 모자람 (16분 {pulse16:.2f} / 8분 {pulse8:.2f})")
+    # 음색: 밝은 뜯는 소리와 종이 살아 있어야 한다 (폰 스피커가 내는 400~4kHz)
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+    freqs = np.fft.rfftfreq(len(x), 1.0 / 44100.0)
+    total = float(spec.sum()) + 1e-12
+    band = (freqs >= 400) & (freqs <= 4000)
+    band_share = 100.0 * float(spec[band].sum()) / total
+    centroid = float((spec * freqs).sum() / total)
+    if band_share < 25.0:
+        fails.append(f"bgm: 밝은 악기가 빈약함 (400~4kHz {band_share:.0f}%)")
+    if not (300 <= centroid <= 4000):
+        fails.append(f"bgm: 음색 중심 {centroid:.0f}Hz")
     return {"name": BGM, "sec": round(dur, 2), "kb": round(p.stat().st_size / 1024, 1),
             "codec": st.get("codec_name"), "ch": st.get("channels"),
             "peak_db": round(peak_db, 1), "rms_db": round(rms_db, 1),
-            "seam": round(seam, 5), "level_spread_db": round(spread, 2)}
+            "seam": round(seam, 5), "level_spread_db": round(spread, 2),
+            "pulse16": round(pulse16, 2), "pulse8": round(pulse8, 2),
+            "band_400_4k_pct": round(band_share, 1), "centroid_hz": round(centroid)}
 
 
 def main():
     rows = []
+    sync_rows = {}
     for n in NAMES:
         p = ROOT / "sounds" / (n + ".mp3")
         if not p.exists():
@@ -124,9 +203,12 @@ def main():
             fails.append(f"{n}: 클리핑 위험 peak {peak} dB")
         if mean is None or mean < -34:
             fails.append(f"{n}: 너무 조용함 mean {mean} dB")
-        # 주문 연출은 1.2~1.4초라 소리도 그만큼 길고 묵직해야 한다
-        if n in SPELLS and dur < 1.2:
-            fails.append(f"{n}: 주문 소리가 짧음 {dur:.2f}s (1.2초 이상)")
+        # 주문 연출은 2.4초라 소리도 그 길이를 채워야 한다
+        if n in SPELLS and not (1.9 <= dur <= 2.9):
+            fails.append(f"{n}: 주문 소리 길이 {dur:.2f}s (1.9~2.9초, 연출 2.4초)")
+        beats = check_sync(n, decode(p))
+        if beats:
+            sync_rows[n] = beats
 
     # 주문 8개의 소리가 서로 다른 파일인가 (해시까지 다름)
     import hashlib
@@ -165,9 +247,6 @@ def main():
             fails.append("index.html 이 sounds/bgm.mp3 를 안 씀")
         if ".loop = true" not in idx and ".loop=true" not in idx:
             fails.append("index.html 에 배경 음악 반복(loop) 설정이 없음")
-        for n in sorted(set(SPELL_SOUND.values())):
-            if f"{n}: '" not in idx and f'"{n}": ' not in idx:
-                pass  # 매핑은 ui.js 안에 있고 아래에서 따로 본다
         # 바깥에서 무엇도 불러오지 않아야 한다. (three.js 안의 XML 네임스페이스
         #  문자열 "http://www.w3.org/1999/xhtml" 은 주소가 아니라 상수라서 제외)
         for pat in (r'src\s*=\s*["\']https?:', r'href\s*=\s*["\']https?:', r'url\(\s*["\']?https?:',
@@ -179,7 +258,7 @@ def main():
 
     ui = (ROOT / "src" / "ui.js").read_text(encoding="utf-8")
     vfx = (ROOT / "src" / "vfx.js").read_text(encoding="utf-8")
-    for n in sorted(set(SPELL_SOUND.values())):
+    for n in NAMES:
         if f"{n}: 'sounds/" not in ui:
             fails.append(f"ui.js 에 sounds/{n}.mp3 등록 없음")
     for n, key in SPELL_SOUND.items():
@@ -194,10 +273,30 @@ def main():
         if want not in ui:
             fails.append(f"ui.js 에 배경 음악 부분({want}) 없음")
 
+    # ── 사용자 동작마다 소리가 붙어 있는가
+    wiring = {
+        "피격(생명 잃음)": "sfxAt('damage'",
+        "회복(생명 얻음)": "sfxAt('heal'",
+        "턴 넘기기": "sfx('turn')",
+        "돌 선택": "sfx(sel ? 'stone' : 'click')",
+        "승리": "sfx('win')",
+        "패배": "sfx('lose')",
+        "주문 소리에 배경음 낮추기": "duckBgm(SPELL_MS[n]",
+    }
+    for label, want in wiring.items():
+        if want not in ui:
+            fails.append(f"ui.js 에 {label} 소리({want}) 없음")
+    # 연출 시각표가 vfx.js 의 cue 와 맞는가 (1·5·6·7번 타격, 3·8번 회복)
+    for want in ("SPELL_HIT_MS = { 1: 1130, 2: 2050, 5: 980, 6: 1120, 7: 1180 }",
+                 "SPELL_HEAL_MS = { 3: 1200, 8: 1400 }"):
+        if want not in ui:
+            fails.append(f"ui.js 연출 시각표({want}) 가 다름")
+
     bgm = check_bgm()
     sounds = rows + ([bgm] if bgm else [])
 
-    print(json.dumps({"ok": not fails, "failCount": len(fails), "fails": fails, "sounds": sounds},
+    print(json.dumps({"ok": not fails, "failCount": len(fails), "fails": fails,
+                      "sounds": sounds, "sync": sync_rows},
                      ensure_ascii=False, indent=2))
     return 0 if not fails else 1
 

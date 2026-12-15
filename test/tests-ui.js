@@ -291,17 +291,17 @@
   A.setState(t3);
   A.paint();
 
-  /* ---- 16. 효과음: 주문 8개가 저마다 다른 파일 + 기본 소리 ---- */
+  /* ---- 16. 효과음: 주문 8개가 저마다 다른 파일 + 동작별 소리 ---- */
   var files = A.audio.files();
   var NAMES = ['spell1', 'spell2', 'spell3', 'spell4', 'spell5', 'spell6', 'spell7', 'spell8',
-    'fail', 'dice', 'victory', 'click', 'start'];
+    'fail', 'damage', 'heal', 'win', 'lose', 'victory', 'turn', 'stone', 'dice', 'click', 'start'];
   for (var q1 = 0; q1 < NAMES.length; q1++) {
     var nm = NAMES[q1];
     ok(!!files[nm], 'sound: ' + nm + ' <audio> 있음');
     ok((files[nm] && files[nm].src || '').indexOf('sounds/' + nm + '.mp3') >= 0,
       'sound: ' + nm + ' 경로 (' + (files[nm] && files[nm].src) + ')');
   }
-  eq(Object.keys(files).length, 13, 'sound: <audio> 13개(주문 8 + fail·dice·victory·click·start)');
+  eq(Object.keys(files).length, 19, 'sound: <audio> 19개(주문 8 + 동작 11)');
   ok(A.audio.play('spell1') === true, 'sound: spell1 재생')
   ok(A.audio.play('없는소리') === false, 'sound: 없는 파일은 false');
   ok(window.__played[window.__played.length - 1] === 'spell1.mp3', 'sound: 실제로 spell1.mp3 재생');
@@ -324,6 +324,57 @@
   window.__played.length = 0;
   A._t.spellSfx(5);
   ok(window.__played.length === 0, 'sound: 끄면 소리 없음');
+  A.options.sound = true;
+
+  /* ---- 16b. 사용자 동작마다 다른 소리 (돌 고르기·턴 넘기기·승패) ---- */
+  A.options.sound = true;
+  A.options.bgm = false;
+  var g3 = Abraca.createGame({ names: ['아빠', '승민'], easy: true, rnd: mulberry32(77) });
+  Abraca.beginTurn(g3);
+  A.setState(g3);
+  var firstN = g3.hand[0][0].n;
+  window.__played.length = 0;
+  A.handle('pick', { n: String(firstN) });
+  ok(window.__played.indexOf('stone.mp3') >= 0,
+    'sound: 돌 선택 → stone.mp3 (' + window.__played.join(',') + ')');
+  window.__played.length = 0;
+  A.handle('pick', { n: String(firstN) });      // 같은 돌을 다시 누르면 해제
+  ok(window.__played.indexOf('click.mp3') >= 0,
+    'sound: 선택 해제 → click.mp3 (' + window.__played.join(',') + ')');
+  window.__played.length = 0;
+  Abraca.beginTurn(g3);
+  A.setState(g3);
+  A.handle('stop');                              // 멈추고 다음 사람에게
+  ok(window.__played.indexOf('turn.mp3') >= 0,
+    'sound: 턴 넘기기 → turn.mp3 (' + window.__played.join(',') + ')');
+
+  // 게임이 끝났을 때 — 이기면 win, 지면 lose (AI 모드는 자리로 가른다)
+  var g4 = Abraca.createGame({ names: ['나', '피클'], easy: true, mode: 'ai', rnd: mulberry32(5) });
+  g4.phase = 'gameEnd';
+  g4.winner = 0;
+  A.setState(g4);
+  window.__played.length = 0;
+  A._t.endSfx();
+  ok(window.__played.indexOf('win.mp3') >= 0,
+    'sound: 게임 승리 → win.mp3 (' + window.__played.join(',') + ')');
+  g4.winner = 1;
+  window.__played.length = 0;
+  A._t.endSfx();
+  ok(window.__played.indexOf('lose.mp3') >= 0,
+    'sound: 게임 패배 → lose.mp3 (' + window.__played.join(',') + ')');
+
+  // 주문을 외치면 배경 음악이 잡시 죽 들어간다 (효과음이 또렷하게)
+  A.options.sound = true;
+  A.options.bgm = true;
+  var bgmTest = A.audio.bgm();
+  bgmTest.paused = false;
+  bgmTest.volume = 0.42;
+  window.__played.length = 0;
+  A._t.spellSfx(2);
+  ok(window.__played.indexOf('spell2.mp3') >= 0, 'sound: 주문 소리 재생');
+  ok(bgmTest.volume < 0.42, 'sound: 주문 중 배경 음악 낮춤 (' + bgmTest.volume + ')');
+  A.audio.stopBgm();
+  A.options.bgm = false;
   A.options.sound = true;
 
   /* ---- 17. 마법 연출: 주문마다 다른 파티클이 터진다 ---- */

@@ -119,7 +119,7 @@ def main():
         ok(page.evaluate("!!window.AbracaVfx"), "start: 연출 모듈 있음")
         ok(page.evaluate("!!(document.getElementById('vfx').getContext('2d'))"), "start: 캔버스 2D")
         ok(page.evaluate("(new Audio()).canPlayType('audio/mpeg') !== ''"), "start: 이 브라우저가 mp3 재생 가능")
-        ok(page.evaluate("Object.keys(window.AbracaApp.audio.files()).length") == 13, "start: 효과음 13개 준비")
+        ok(page.evaluate("Object.keys(window.AbracaApp.audio.files()).length") == 19, "start: 효과음 19개 준비")
         ok(page.query_selector('[data-act="bgm"]') is not None, "start: 배경 음악 토글 있음")
         # 연출 캔버스가 화면 전체(100vw × 100dvh)를 덮는가
         vfx_box = page.evaluate("""() => {
