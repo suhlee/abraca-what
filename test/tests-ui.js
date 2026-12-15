@@ -368,11 +368,11 @@
   A.options.bgm = true;
   var bgmTest = A.audio.bgm();
   bgmTest.paused = false;
-  bgmTest.volume = 0.42;
+  bgmTest.volume = 0.33;
   window.__played.length = 0;
   A._t.spellSfx(2);
   ok(window.__played.indexOf('spell2.mp3') >= 0, 'sound: 주문 소리 재생');
-  ok(bgmTest.volume < 0.42, 'sound: 주문 중 배경 음악 낮춤 (' + bgmTest.volume + ')');
+  ok(bgmTest.volume < 0.33, 'sound: 주문 중 배경 음악 낮춤 (' + bgmTest.volume + ')');
   A.audio.stopBgm();
   A.options.bgm = false;
   A.options.sound = true;

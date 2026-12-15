@@ -130,8 +130,8 @@ def check_bgm():
         fails.append(f"bgm: 앞뒤 음량 차 {head - tail:.1f}dB")
     peak_db = 20 * math.log10(float(np.max(np.abs(x))) + 1e-9)
     rms_db = 20 * math.log10(float(np.sqrt(np.mean(x ** 2))) + 1e-9)
-    if peak_db > -0.5:
-        fails.append(f"bgm: 클리핑 peak {peak_db:.1f}dB")
+    if peak_db > -5.0:
+        fails.append(f"bgm: 피크 {peak_db:.1f}dB — 헤드룸 부족 (효과음과 겹치면 찢어진다)")
     if not (-28 <= rms_db <= -12):
         fails.append(f"bgm: 음량 {rms_db:.1f}dB")
     # 음량이 마디마다 들쭉날쭉하지 않은지 (0.5초 단위 표준편차)
@@ -203,8 +203,11 @@ def main():
             fails.append(f"{n}: 길이 {dur:.2f}s")
         if size < 900:
             fails.append(f"{n}: 파일이 너무 작음 {size}B")
-        if peak is None or peak > -0.2:
-            fails.append(f"{n}: 클리핑 위험 peak {peak} dB")
+        if peak is None or peak > -3.0:
+            fails.append(f"{n}: 피크 {peak} dB — 헤드룸 부족 (폰에서 배경음과 겹치면 찢어진다)")
+        br = int(st.get("bit_rate") or 0)
+        if br and br < 170000:
+            fails.append(f"{n}: mp3 비트레이트 {br} — 192k 로 인코딩해야 함")
         if mean is None or mean < -34:
             fails.append(f"{n}: 너무 조용함 mean {mean} dB")
         # 주문 연출은 2.4초라 소리도 그 길이를 채워야 한다

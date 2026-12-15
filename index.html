@@ -7082,6 +7082,11 @@ h1.title {
   var unlockState = 0;   // 0 시도 전, 1 시도 중, 2 됨
   var actx = null;
 
+  // 효과음 재생 볼륨의 기본값. 파일 자체 피크도 -4.4dB 로 낮춰 두었지만,
+  // 배경 음악·시스템 소리와 겹쳐도 아이폰 스피커에서 찢어지지 않도록 여기서도
+  // 0.72 만 쓴다. 폰 볼륨을 올리면 그대로 크고 깨끗하게 들린다.
+  var SFX_VOL = 0.72;
+
   function audioFiles() {
     if (pool) return pool;
     pool = {};
@@ -7090,7 +7095,7 @@ h1.title {
       try {
         var a = new Audio(SFX_FILES[k]);
         a.preload = 'auto';
-        a.volume = 1;
+        a.volume = SFX_VOL;
         if (a.setAttribute) a.setAttribute('playsinline', '');
         pool[k] = a;
       } catch (e) { /* 이 소리만 건너뜀 */ }
@@ -7135,7 +7140,7 @@ h1.title {
       a.pause();
       a.currentTime = 0;
       a.muted = false;
-      a.volume = (typeof vol === 'number') ? Math.max(0, Math.min(1, vol)) : 1;
+      a.volume = (typeof vol === 'number') ? Math.max(0, Math.min(1, vol)) : SFX_VOL;
       var pr = a.play();
       if (pr && pr.catch) pr.catch(function () { toneFallback(key); });
       return true;
@@ -7219,8 +7224,8 @@ h1.title {
   /* ---------- 배경 음악 ---------- */
 
   var BGM_FILE = 'sounds/bgm.mp3';
-  var BGM_VOL = 0.42;      // 마법사 대결 음악 — 효과음 아래에 깔리는 크기
-  var BGM_DUCK = 0.14;     // 주문 연출 동안 확 낮춰 효과음을 또렷하게
+  var BGM_VOL = 0.33;      // 마법사 대결 음악 — 효과음 아래에 깔리는 크기
+  var BGM_DUCK = 0.10;     // 주문 연출 동안 확 낮춰 효과음을 또렷하게
   var bgmEl = null;
   var bgmFade = null;
   var duckTimer = null;    // 이 타이머가 살아 있는 동안은 ducked 상태

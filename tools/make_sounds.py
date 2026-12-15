@@ -447,8 +447,12 @@ def pop(f0, f1, dur=0.08, tau=0.03, curve=0.6):
 LEAD = 0.025
 
 
-def master(x, hp=46.0, lp=15500.0):
-    """폰 스피커에서 또렷하게 — 들리지 않는 초저역과 초고역을 덜어 낸다."""
+def master(x, hp=46.0, lp=13000.0):
+    """폰 스피커에서 또렷하게 — 들리지 않는 초저역과 거친 초고역을 덜어 낸다.
+
+    예전엔 15.5kHz 까지 남겼는데, 그 대역의 잡음·양자화 성분이 작은 스피커에서
+    '찢어지는' 소리로 들려 13kHz 로 낮췄다.
+    """
     return lowpass(highpass(x, hp), lp)
 
 
@@ -510,14 +514,15 @@ def s_spell1():
     inh *= np.clip(itt / 0.18, 0.0, 1.0) ** 1.6 * np.exp(-np.maximum(itt - 0.22, 0.0) / 0.20)
     T.add(inh, 0, 0.24)
 
-    # 0.05~1.05 낮게 끓는 포효 (56→96Hz) — 1.13 타격 직전에 힘을 모은다
+    # 0.05~1.05 낮게 끓는 포효 (56→96Hz) — 1.13 타격 직전에 힘을 모은다.
+    #  예전엔 tanh 로 세게 찌그려져 폰 스피커에서 '찢어지는' 소리가 났다 → 부드럽게.
     gd = 1.06
     gf = vibrato(sweep(56, 96, gd, curve=0.75), gd, rate=6.8, depth=0.10)
-    growl = np.tanh((saw(gf, gd, harmonics=14) + 0.55 * square(gf * 0.5, gd, harmonics=5)) * 1.9) * 0.7
-    growl = lowpass(growl, 1500) + 0.8 * formant(lowpass(saw(gf, gd, harmonics=10), 1800),
-                                                 (480.0, 1150.0, 2400.0), (0.8, 0.5, 0.25))
+    growl = np.tanh((saw(gf, gd, harmonics=14) + 0.55 * square(gf * 0.5, gd, harmonics=5)) * 1.05) * 0.62
+    growl = lowpass(growl, 1400) + 0.8 * formant(lowpass(saw(gf, gd, harmonics=10), 1600),
+                                                 (480.0, 1150.0, 2400.0), (0.8, 0.5, 0.2))
     growl *= adsr_env(gd, a=0.03, d=0.20, s=0.88, r=0.18)
-    T.add(growl, 20, 0.46)
+    T.add(growl, 20, 0.42)
 
     # 0.12~1.10 이글거리는 불길 (위로 솟는 대역) + 불티
     fl = wind(1.0, 700.0, 6200.0, curve=0.8, wobble=0.45)
@@ -525,8 +530,8 @@ def s_spell1():
     T.add(fl, 120, 0.30)
     crack = np.zeros(n_of(2.30))
     for at in RNG.uniform(0.14, 2.30, 70):
-        place(crack, click_burst(0.010, tone=RNG.uniform(1700, 6000), tau=0.0022) * RNG.uniform(0.15, 1.0), at)
-    T.add(highpass(crack, 1100), 0, 0.26)
+        place(crack, click_burst(0.010, tone=RNG.uniform(1700, 3800), tau=0.0022) * RNG.uniform(0.15, 1.0), at)
+    T.add(lowpass(highpass(crack, 900), 6000), 0, 0.20)
 
     # 0.90 첫 고리 — 용이 목을 젖히는 순간
     T.add(boom(0.45, 240, 90, tau=0.10), 900, 0.30)
@@ -662,8 +667,8 @@ def s_spell5():
     # 먹구름이 몰려오는 바람
     T.add(wind(2.10, 200.0, 2600.0, curve=1.2, wobble=0.55), 0, 0.22)
     # 빗줄기
-    rain = highpass(noise(2.10), 2800) * 0.6 + bandpass(noise(2.10), 900.0, 5000.0) * 0.5
-    T.add(rain, 0, 0.085)
+    rain = lowpass(highpass(noise(2.10), 2400), 8000) * 0.6 + bandpass(noise(2.10), 900.0, 4200.0) * 0.5
+    T.add(rain, 0, 0.065)
 
     hits = ((140, 0.90), (520, 0.70), (980, 1.15), (1480, 0.72), (1980, 1.00))
     for at, big in hits:
@@ -733,8 +738,8 @@ def s_spell7():
     T.add(rumble(1.05, tau=0.6, fc=110), 150, 0.20)
     crack = np.zeros(n_of(2.35))
     for at in RNG.uniform(0.15, 2.32, 60):
-        place(crack, click_burst(0.010, tone=RNG.uniform(1500, 5200), tau=0.0024) * RNG.uniform(0.15, 1.0), at)
-    T.add(highpass(crack, 1000), 0, 0.20)
+        place(crack, click_burst(0.010, tone=RNG.uniform(1500, 3800), tau=0.0024) * RNG.uniform(0.15, 1.0), at)
+    T.add(lowpass(highpass(crack, 900), 6000), 0, 0.17)
 
     # 1.18 착탄 — 이 게임에서 가장 큰 소리
     T.add(boom(1.30, 205, 42, tau=0.34), 1180, 1.00)
@@ -1022,13 +1027,15 @@ SYNC = {
     "start": {"ms": 850, "impact": None, "beats": [("첫 음", 0), ("셋째 음", 170)]},
 }
 
-# 소리마다 다른 목표 음량 — 겹쳐도 서로를 덮지 않게 (RMS dB)
+# 소리마다 다른 목표 음량 — 겹쳐도 서로를 덮지 않게 (RMS dB).
+# 폰 스피커에서 배경 음악·효과음·시스템 소리가 한꺼번에 합쳐지므로, 예전보다
+# 3.5dB 내려 여유(헤드룸)를 두었다. 절대 피크는 fit_level 의 ceiling(0.60)이 막는다.
 SOUND_RMS = {
-    "spell1": -15.5, "spell2": -16.5, "spell3": -17.0, "spell4": -16.5,
-    "spell5": -15.5, "spell6": -16.0, "spell7": -14.5, "spell8": -16.0,
-    "fail": -18.0, "damage": -15.0, "heal": -18.0, "win": -15.0, "lose": -17.0,
-    "victory": -16.0, "turn": -22.0, "stone": -24.0, "dice": -19.0,
-    "click": -25.0, "start": -19.0,
+    "spell1": -19.0, "spell2": -20.0, "spell3": -20.5, "spell4": -20.0,
+    "spell5": -19.0, "spell6": -19.5, "spell7": -18.0, "spell8": -19.5,
+    "fail": -21.5, "damage": -18.5, "heal": -21.5, "win": -18.5, "lose": -20.5,
+    "victory": -19.5, "turn": -25.5, "stone": -27.5, "dice": -22.5,
+    "click": -28.5, "start": -22.5,
 }
 
 
@@ -1047,8 +1054,12 @@ def trim_tail(x, floor_db=-52.0, keep=0.06):
     return x[:end]
 
 
-def fit_level(x, rms_db, ceiling=0.94):
-    """피크가 아니라 '들리는 크기(RMS)'를 맞춘다 — 소리끼리 균형이 서게."""
+def fit_level(x, rms_db, ceiling=0.60):
+    """피크가 아니라 '들리는 크기(RMS)'를 맞춘다 — 소리끼리 균형이 서게.
+
+    ceiling 은 절대 피크의 상한이다. 폰 스피커에서 배경 음악과 효과음이 겹쳐도
+    합쳐진 출력이 0dB 를 넘지 않도록 0.60(-4.4dB) 에서 넉넉히 남긴다.
+    """
     x = x - np.mean(x)
     cur = rms(x)
     target = 10 ** (rms_db / 20.0)
@@ -1079,7 +1090,7 @@ def encode(wav_path, mp3_path):
     cmd = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(wav_path),
-        "-c:a", "libmp3lame", "-b:a", "112k", "-ar", str(SR), "-ac", "1",
+        "-c:a", "libmp3lame", "-b:a", "192k", "-ar", str(SR), "-ac", "1",
         "-write_xing", "0", "-id3v2_version", "0",
         str(mp3_path),
     ]
