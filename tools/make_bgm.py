@@ -413,9 +413,9 @@ def make_bgm():
     out = soft_highpass(out, 95.0)
     out = circ_reverb(out, wet=0.20)
     out = level_bars(out)
-    out = soft_level(out, target_db=-21.5, strength=0.55)
+    out = soft_level(out, target_db=-19.8, strength=0.55)
     peak = np.max(np.abs(out))
-    out = out * (0.80 / (peak + 1e-9))
+    out = out * (0.86 / (peak + 1e-9))
     out = np.tanh(out * 1.15) / 1.15
     return out
 
