@@ -1056,12 +1056,12 @@
     if (ev.kind === 'miss' || ev.kind === 'chainFail') {
       sfx('fail');
       // 빗나간 주문이 내 생명을 앗아간다 — 연기가 걷힐 즈음 퍽 (VFX fail 1.5초)
-      if ((ev.hpDelta && ev.hpDelta[0] < 0) || (ev.hpDelta && ev.hpDelta[1] < 0)) sfxAt('damage', 260, 0.75);
+      if ((ev.hpDelta && ev.hpDelta[0] < 0) || (ev.hpDelta && ev.hpDelta[1] < 0)) sfxAt('damage', 260, 0.60);
     } else if (ev.spell) {
       spellSfx(ev.spell);
       // 앗아간 생명은 그 마법이 터지는 프레임에, 되찾은 생명은 회복의 차임에
-      if (ev.hits && ev.hits.length && SPELL_HIT_MS[ev.spell]) sfxAt('damage', SPELL_HIT_MS[ev.spell], 0.55);
-      if (ev.heals && ev.heals.length && SPELL_HEAL_MS[ev.spell]) sfxAt('heal', SPELL_HEAL_MS[ev.spell], 0.52);
+      if (ev.hits && ev.hits.length && SPELL_HIT_MS[ev.spell]) sfxAt('damage', SPELL_HIT_MS[ev.spell], 0.45);
+      if (ev.heals && ev.heals.length && SPELL_HEAL_MS[ev.spell]) sfxAt('heal', SPELL_HEAL_MS[ev.spell], 0.50);
     }
     // 4번이 성공하면 비밀 돌이 탁자 위에서 3D로 뒤집혀 숫자를 보여 준다
     if (ev.spell === 4 && ev.success && ev.secret !== null && ev.secret !== undefined) showPeek(ev.secret);
@@ -1730,7 +1730,7 @@
         pick(parseInt(data.n, 10));
         break;
       case 'go':
-        if (sel) castFlow(sel);
+        if (sel) { sfx('go'); castFlow(sel); }
         break;
       case 'cancel':
         sel = null;
