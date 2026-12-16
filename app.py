@@ -178,10 +178,10 @@ def new_round(state, starter):
     return state
 
 
-def new_match(conn, names):
+def new_match(conn, names, easy=True):
     state = {
         "phase": "cast", "turn": 0, "round": 0, "hp": [MAX_HP, MAX_HP], "vp": [0, 0],
-        "names": names, "easy": True, "hand": [[], []], "board": {}, "secrets": [],
+        "names": names, "easy": bool(easy), "hand": [[], []], "board": {}, "secrets": [],
         "draw": [], "lastCast": None, "canContinue": False, "excluded": [[], []],
         "roundStarter": 0, "roundResult": None, "winner": None, "turnCount": 0,
         "stonesUsed": 0,
@@ -535,6 +535,9 @@ def api_join():
     if not user:
         return jsonify(ok=False, error="no_user"), 400
     name = user_name(body) or "플레이어"
+    # 시작 화면의 '7살도 쉬운 규칙' 스위치를 방에도 그대로 적용한다
+    want_easy = body.get("easy")
+    want_easy = True if want_easy is None else bool(want_easy)
     conn = db()
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -566,10 +569,11 @@ def api_join():
         for i, st in enumerate(seats(conn)):
             names.append(st["name"] or "플레이어 %d" % (i + 1))
         placeholder = state is None or int(state.get("round", 0)) == 0 or state.get("phase") == "waiting"
+        room_easy = want_easy if (state is None or state.get("easy") is None) else bool(state.get("easy"))
         if placeholder:
             if filled >= 2:
                 conn.execute("BEGIN IMMEDIATE")
-                seq = new_match(conn, names)
+                seq = new_match(conn, names, room_easy)
                 add_event(conn, {"kind": "start", "player": 0, "round": 1})
                 conn.execute("COMMIT")
                 state, seq = load_state(conn)
@@ -579,7 +583,7 @@ def api_join():
                          "hp": [MAX_HP, MAX_HP], "vp": [0, 0], "hand": [[], []],
                          "board": {str(n): [] for n in range(1, 9)}, "secrets": [], "draw": [],
                          "lastCast": None, "canContinue": False, "excluded": [[], []],
-                         "roundStarter": 0, "roundResult": None, "winner": None, "easy": True}
+                         "roundStarter": 0, "roundResult": None, "winner": None, "easy": room_easy}
                 save_state(conn, empty, 0)
                 conn.execute("COMMIT")
         else:
@@ -605,7 +609,9 @@ def api_new():
             conn.execute("COMMIT")
             return jsonify(ok=False, error="not_seated"), 403
         names = [st["name"] or "플레이어 %d" % (i + 1) for i, st in enumerate(seats(conn))]
-        seq = new_match(conn, names)
+        state, _ = load_state(conn)
+        easy = bool(state.get("easy")) if state else True
+        seq = new_match(conn, names, easy)
         start_seq = add_event(conn, {"kind": "start", "player": 0, "round": 1})
         conn.execute("COMMIT")
         return jsonify(room_answer(conn, user, start_seq))

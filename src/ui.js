@@ -319,6 +319,20 @@
     });
   }
 
+  // 이름 뒤에 붙는 조사 — 받침이 있으면 '이/은/을', 없으면 '가/는/를'.
+  // (승민가 → 승민이, 아빠은 → 아빠는 처럼 이름에 따라 달라진다)
+  function josa(name, pair) {
+    var s = String(name === null || name === undefined ? '' : name).trim();
+    var last = s ? s.charAt(s.length - 1) : '';
+    var code = last ? last.charCodeAt(0) : 0;
+    var vowelEnd = true;                       // 한글이 아니면 받침 없는 것으로 본다
+    if (code >= 0xAC00 && code <= 0xD7A3) vowelEnd = (code - 0xAC00) % 28 === 0;
+    if (pair === '이') return vowelEnd ? '가' : '이';
+    if (pair === '은') return vowelEnd ? '는' : '은';
+    if (pair === '을') return vowelEnd ? '를' : '을';
+    return '';
+  }
+
   function gem(n, cls) {
     return '<span class="gem ' + (cls || 's') + ' c' + n + '">' + n + '</span>';
   }
@@ -623,9 +637,10 @@
     }
     if (S.turn !== v) {
       if (S.mode === 'remote') {
-        return '<div class="guideline"><p>🌐 <b>' + esc(S.names[S.turn]) + '</b>가 외치는 중... <small style="color:var(--dim-2)">상대 폰에서 고르는 중이에요</small></p></div>';
+        // 두 줄로 넘치면 주문 버튼이 화면 밖으로 밀린다 — 한 줄로 짧게
+        return '<div class="guideline"><p>🌐 <b>' + esc(S.names[S.turn]) + '</b>' + josa(S.names[S.turn], '이') + ' 외치는 중...</p></div>';
       }
-      return '<div class="guideline"><p>🤖 <b>' + esc(S.names[S.turn]) + '</b>가 추리하는 중...</p></div>';
+      return '<div class="guideline"><p>🤖 <b>' + esc(S.names[S.turn]) + '</b>' + josa(S.names[S.turn], '이') + ' 추리하는 중...</p></div>';
     }
     if (sel) {
       var sp = Abraca.spellOf(sel);
@@ -892,11 +907,12 @@
     var w = r.winner;
     var reason = '';
     if (r.reason === 'empty') {
-      reason = '<b>' + esc(S.names[w]) + '</b>가 손에 있던 돌을 <b>모두</b> 썼어요!';
+      reason = '<b>' + esc(S.names[w]) + '</b>' + josa(S.names[w], '이') + ' 손에 있던 돌을 <b>모두</b> 썼어요!';
     } else if (r.reason === 'oppDown') {
-      reason = '<b>' + esc(S.names[w]) + '</b>가 ' + esc(S.names[1 - w]) + '의 마지막 생명을 가져갔어요!';
+      reason = '<b>' + esc(S.names[w]) + '</b>' + josa(S.names[w], '이') + ' ' + esc(S.names[1 - w]) + '의 마지막 생명을 가져갔어요!';
     } else {
-      reason = '<b>' + esc(S.names[w]) + '</b>가 살아남았어요. ' + esc(S.names[1 - w]) + '가 스스로 생명을 잃었어요.';
+      reason = '<b>' + esc(S.names[w]) + '</b>' + josa(S.names[w], '이') + ' 살아남았어요. ' + esc(S.names[1 - w])
+        + josa(S.names[1 - w], '이') + ' 스스로 생명을 잃었어요.';
     }
     if (r.reason !== 'empty' && r.secrets[w]) reason += '<br>모은 비밀 돌 ' + r.secrets[w] + '개만큼 보너스!';
 
@@ -1022,7 +1038,7 @@
       case 1: return oppName + ' 생명 <em>-' + ev.roll + '</em> (주사위 ' + ev.roll + ')';
       case 2: return oppName + ' <em>-1</em> → ' + meName + ' <em class="up">+1</em>';
       case 3: return ev.hpDelta[me] > 0 ? meName + ' 생명 <em class="up">+' + ev.hpDelta[me] + '</em>'
-        : meName + '은 이미 생명이 가득!';
+        : meName + josa(S.names[me], '은') + ' 이미 생명이 가득!';
       case 4: return ev.secret !== null && ev.secret !== undefined
         ? '비밀 돌은 <b>' + ev.secret + '</b>! 살아남으면 +1점'
         : '비밀 돌이 남아 있지 않아요';
@@ -1030,7 +1046,7 @@
       case 6:
       case 7: return oppName + ' 생명 <em>-1</em>';
       case 8: return ev.hpDelta[me] > 0 ? meName + ' 생명 <em class="up">+1</em>'
-        : meName + '은 이미 생명이 가득!';
+        : meName + josa(S.names[me], '은') + ' 이미 생명이 가득!';
     }
     return '';
   }
@@ -1242,7 +1258,15 @@
   function applyRoom(d) {
     if (!d || !d.room) return false;
     R = d.room;
+    // 방의 규칙(쉬운 규칙 여부)은 서버가 들고 있다 — 화면 스위치도 그 값에 맞춘다
+    if (R.easy === true || R.easy === false) opts.easy = R.easy;
     S = buildRemoteState(R);
+    // 상대 폰에서 다음 판을 시작했으면, 내 화면에 남은 '판 끝' 시트를 닫는다
+    // (안 닫으면 내 차례인데 그 시트가 탁자를 가린다)
+    if (S.phase !== 'roundEnd' && S.phase !== 'gameEnd' && sheet && sheet.hidden === false
+        && sheet.querySelector && sheet.querySelector('[data-act="next"]')) {
+      hideSheet();
+    }
     // 소식 번호만 맞춰 둔다 — 연출용 rAnimSeq 는 enqueueRemote 가 따로 센다
     if (typeof d.seq === 'number') rseq = d.seq;
     if (R.notice) rNotice = R.notice;
@@ -1373,7 +1397,7 @@
   async function remoteJoin() {
     rNotice = '';
     var name = (opts.names[0] || '나').slice(0, 8) || '나';
-    var d = await api('POST', 'api/room/join', { name: name });
+    var d = await api('POST', 'api/room/join', { name: name, easy: !!opts.easy });
     if (!d) {
       rNotice = '서버에 닿지 않아요. 미니앱으로 열었는지(⋯ → 공유) 확인해 주세요.';
       paint();
