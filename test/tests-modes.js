@@ -42,6 +42,21 @@
     };
   }
 
+  // 화면에 그려진 하트(생명) 개수 — 상태와 화면이 같이 움직이는지
+  function heartsOf(html, p) {
+    var i = html.indexOf('data-hp="' + p + '"');
+    if (i < 0) return -1;
+    var seg = html.slice(i, html.indexOf('</span>', i));
+    var filled = 0, off = 0, k = 0;
+    while ((k = seg.indexOf('<i ', k)) >= 0) {
+      var e = seg.indexOf('>', k);
+      var cls = seg.slice(k, e);
+      if (cls.indexOf('off') >= 0) off++; else filled++;
+      k = e;
+    }
+    return { on: filled, off: off };
+  }
+
   var A = window.AbracaApp;
   var D3 = window.Abraca3D;
 
@@ -143,6 +158,14 @@
       eq(s.hp[me], 4, '주문 8: 나 +1');
       eq(s.hp[opp], 3, '주문 8: 상대 그대로');
     }
+    // 화면(2.5D)의 하트가 실제 생명과 같다 — 상대가 닳고 내가 회복되는 것이 눈에 보인다
+    var hv = renderBoth(s).flat;
+    var h0 = heartsOf(hv, 0), h1 = heartsOf(hv, 1);
+    eq(h0.on, s.hp[0], '주문 ' + n + ': 내 하트 ' + s.hp[0] + '개');
+    eq(h1.on, s.hp[1], '주문 ' + n + ': 상대 하트 ' + s.hp[1] + '개');
+    eq(h0.off, 6 - s.hp[0], '주문 ' + n + ': 꺼진 내 하트');
+    eq(h1.off, 6 - s.hp[1], '주문 ' + n + ': 꺼진 상대 하트');
+
     eq(ev.next, 'continue', '주문 ' + n + ': 성공하면 한 번 더');
     eq(s.canContinue, true, '주문 ' + n + ': 이어서 외칠 수 있음');
     eq(s.lastCast, n, '주문 ' + n + ': 직전 숫자 기록');
