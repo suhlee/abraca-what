@@ -787,7 +787,7 @@
       + '<p>폰을 <b>' + esc(S.names[p]) + '</b>에게 넘겨주세요.</p>'
       + '<span class="warn">상대방은 화면을 보지 마세요!</span>'
       + '<button class="btn primary big" data-act="begin">🪄 ' + esc(S.names[p]) + ', 시작!</button>'
-      + '<p class="veil-note">이 화면에는 상대 돌만 숫자가 보여요.<br>내 돌 5개는 끝까지 알 수 없어요!</p>'
+      + '<p class="veil-note">🪄 <b>시작!</b> 을 누르면 탁자가 펴져요.<br>상대 돌은 숫자가 다 보이고, 내 돌 5개만 뒷면이에요!</p>'
       + '</div>';
     veil.hidden = false;
   }
