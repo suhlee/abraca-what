@@ -570,7 +570,7 @@ def api_join():
             if filled >= 2:
                 conn.execute("BEGIN IMMEDIATE")
                 seq = new_match(conn, names)
-                add_event(conn, {"kind": "start", "player": 0, "round": state["round"]})
+                add_event(conn, {"kind": "start", "player": 0, "round": 1})
                 conn.execute("COMMIT")
                 state, seq = load_state(conn)
             else:

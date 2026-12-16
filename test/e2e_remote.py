@@ -146,19 +146,26 @@ def main():
         ok(sa["hp"] == sb["hp"], f"sync: 생명이 같다 ({sa['hp']} vs {sb['hp']})")
         ok(sa["board"] == sb["board"], f"sync: 마법진이 같다 ({sa['board']} vs {sb['board']})")
 
-        # ── 7. 차례가 넘어가면 bob 이 외친다
-        for _ in range(8):
+        # ── 7. 차례가 넘어가면 bob 이 외친다 (alice 가 먼저 멈춰 차례를 넘긴다)
+        alice.wait_for_timeout(600)
+        alice.evaluate("""() => {
+          const A = window.AbracaApp, s = A.state();
+          if (s && s.phase === 'cast' && s.turn === s.you) A.handle('stop');
+        }""")
+        for _ in range(10):
             if bob.evaluate("() => { const s = window.AbracaApp.state(); return s.phase === 'roundEnd' || s.turn === 1; }"):
                 break
             bob.wait_for_timeout(500)
         if bob.evaluate("() => { const s = window.AbracaApp.state(); return s.phase === 'cast' && s.turn === 1; }"):
-            bob.click('[data-act="pick"][data-n="5"]')
-            bob.wait_for_timeout(150)
+            # bob 이 실제로 든 숫자를 alice 화면(상대 손)에서 고른다 — 언제나 성공하는 수
+            pick_b = alice.evaluate("() => { const s = window.AbracaApp.state(); return (s.hand[1] || [])[0].n; }")
+            bob.click('[data-act="pick"][data-n="%s"]' % pick_b)
+            bob.wait_for_timeout(200)
             bob.click('[data-act="go"]')
             bob.wait_for_selector(".verdict", timeout=10000)
             bob.wait_for_timeout(300)
             bob.screenshot(path=str(SHOTS / "06-bob-cast.png"))
-            # alice 폰도 소식을 받는다
+            # alice 폰도 소식을 받는다 — 연출 카드가 뜨거나 생명·차례가 바뀐다
             got2 = False
             for _ in range(18):
                 alice.wait_for_timeout(400)
@@ -167,6 +174,9 @@ def main():
                     got2 = True
                     break
             ok(got2, "remote: alice 폰도 상대 차례를 따라간다")
+            notes_remote = alice.evaluate("() => window.AbracaApp.remote.log()")
+            if not got2:
+                print("DIAG alice log:", notes_remote)
         else:
             ok(True, "turn: 판이 끝나 bob 차례는 건너뜀")
 

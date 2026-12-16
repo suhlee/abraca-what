@@ -793,6 +793,28 @@ h1.title {
 .hud-sub { font-size: 9.5px; color: var(--dim-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hud-sub b { color: var(--ink); font-weight: 700; }
 
+/* 상대 돌 띠 — 3D 타일이 작아도 상대 손의 숫자가 그대로 읽힌다 */
+.foe-strip {
+  display: flex; align-items: center; gap: 6px; flex: none;
+  padding: 3px 7px; border-radius: 10px;
+  background: linear-gradient(180deg, rgba(122, 90, 200, .16), rgba(255, 255, 255, .02));
+  border: 1px solid rgba(150, 120, 255, .28);
+}
+.foe-strip .strip-label { font-size: 9.5px; }
+.fstones { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.fstone {
+  width: 22px; height: 22px; border-radius: 50%;
+  display: inline-grid; place-items: center; flex: none;
+  font-family: var(--disp); font-size: 12.5px; line-height: 1; color: #fff;
+  background:
+    radial-gradient(circle at 34% 26%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 62%),
+    radial-gradient(circle at 50% 70%, var(--c, #9aa) 0%, var(--c2, #223) 100%);
+  box-shadow: inset 0 -2px 4px rgba(0, 0, 0, .4), 0 0 0 1px rgba(255, 255, 255, .14);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .45);
+}
+.fstone.empty { background: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); color: var(--dim-2); }
+.fstone.unk { background: radial-gradient(circle at 50% 40%, #6b5a94, #241a3c); }
+
 /* 마법진 띠 — 3D 무대 아래에 숫자별 상황을 한눈에 */
 .board-strip { display: flex; align-items: stretch; gap: 4px; flex: none; }
 .strip-label {
@@ -1222,6 +1244,9 @@ h1.title {
   .bchip { padding: 1px 0; border-radius: 8px; }
   .bchip b { font-size: 11px; }
   .bchip i { font-size: 8px; }
+  .foe-strip { padding: 2px 6px; gap: 5px; }
+  .fstone { width: 19px; height: 19px; font-size: 11px; }
+  .fstones { gap: 3px; }
 }
 
 /* 낮은 화면(작은 폰·웹뷰 축소) — 고정값으로 한 번 더 조여 절대 넘치지 않게 */
@@ -1866,6 +1891,7 @@ h1.title {
     api.shake = noop; api.resize = noop; api.tilt = noop; api.resetView = noop;
     api.screenPoint = function () { return null; };
     api.tileScreen = function () { return null; };
+    api.parts = function () { return { me: 0, foe: 0, meHidden: 0, board: 0, secrets: 0, draw: 0, rails: 0, viewer: 0, error: 'three 없음' }; };
     api.hitTest = function () { return null; };
     api.stats = function () { return { ok: false, webgl: false, why: 'three 없음' }; };
     api.failed = function () { return false; };
@@ -2089,10 +2115,14 @@ h1.title {
   }
 
   // 돌 앞면 — 룬 숫자와 보석빛
+  // 숫자를 아는 돌(n=1~8)과 모르는 돌(원격 대전의 내 손 — n 이 null)을 모두 그린다.
+  // 모르는 돌은 숫자 대신 '?' 만 새겨서, 어떤 경우에도 남의 손 숫자가 새어 나가지 않는다.
   function faceTexture(n) {
-    if (tex['face' + n]) return tex['face' + n];
+    var known = (n >= 1 && n <= 8);
+    var key = known ? ('face' + n) : 'faceHidden';
+    if (tex[key]) return tex[key];
     var W = 256, H = 336, c = cv(W, H), g = c.getContext('2d');
-    var gem = GEM[n];
+    var gem = known ? GEM[n] : ['#a892d8', '#2a2044'];
     g.clearRect(0, 0, W, H);
     // 돌 몸통
     var body = g.createLinearGradient(0, 0, W, H);
@@ -2128,29 +2158,32 @@ h1.title {
     g.lineWidth = 1.2; g.strokeStyle = 'rgba(0,0,0,.7)';
     g.beginPath(); g.arc(cx, cy, R + 3, 0, TAU); g.stroke();
 
-    // 숫자
+    // 숫자 (모르는 돌은 '?')
+    var label = known ? String(n) : '?';
     g.save();
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '700 158px Jua, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
     g.shadowColor = gem[0]; g.shadowBlur = 30;
     g.fillStyle = gem[0];
-    g.fillText(String(n), cx, cy + 4);
+    g.fillText(label, cx, cy + 4);
     g.shadowBlur = 10;
     g.fillStyle = 'rgba(255,255,255,.92)';
-    g.fillText(String(n), cx, cy + 4);
+    g.fillText(label, cx, cy + 4);
     g.restore();
 
     // 숫자만큼의 작은 다이아 (이 돌이 몇 개 있는지 한눈에)
-    var dw = 11, gap = 3;
-    var total = n * (dw + gap) - gap;
-    for (var d = 0; d < n; d++) {
-      var dx = cx - total / 2 + d * (dw + gap) + dw / 2;
-      var dy = H * 0.855;
-      g.save(); g.translate(dx, dy); g.rotate(PI / 4);
-      g.fillStyle = gem[0]; g.globalAlpha = 0.9;
-      g.fillRect(-dw / 2, -dw / 2, dw, dw);
-      g.globalAlpha = 1;
-      g.restore();
+    if (known) {
+      var dw = 11, gap = 3;
+      var total = n * (dw + gap) - gap;
+      for (var d = 0; d < n; d++) {
+        var dx = cx - total / 2 + d * (dw + gap) + dw / 2;
+        var dy = H * 0.855;
+        g.save(); g.translate(dx, dy); g.rotate(PI / 4);
+        g.fillStyle = gem[0]; g.globalAlpha = 0.9;
+        g.fillRect(-dw / 2, -dw / 2, dw, dw);
+        g.globalAlpha = 1;
+        g.restore();
+      }
     }
     // 모서리 장식
     g.strokeStyle = 'rgba(255,226,170,.28)'; g.lineWidth = 2;
@@ -2161,8 +2194,8 @@ h1.title {
       g.lineTo(q[0], q[1] + q[3] * 22);
       g.stroke();
     });
-    tex['face' + n] = mkTex(c);
-    return tex['face' + n];
+    tex[key] = mkTex(c);
+    return tex[key];
   }
 
   // 돌 뒷면 — 금빛 봉인 문양 (내 돌은 이 면이 나를 향한다)
@@ -2518,7 +2551,7 @@ h1.title {
   }
 
   function frontMaterial(n) {
-    var k = 'f' + n;
+    var k = 'f' + ((n >= 1 && n <= 8) ? n : 'hidden');
     if (mat[k]) return mat[k];
     var t = faceTexture(n);
     mat[k] = new THREE.MeshStandardMaterial({
@@ -2546,6 +2579,7 @@ h1.title {
 
   // 앞면(front)·뒷면(back)·옆면이 있는 도톰한 마법석
   function makeTile(n) {
+    if (!(n >= 1 && n <= 8)) n = 0;   // 모르는 숫자 → '?' 면
     var g = new THREE.Group();
     var body = new THREE.Mesh(getGeo('tile'), sideMaterial());
     body.castShadow = true; body.receiveShadow = true;
@@ -2591,15 +2625,28 @@ h1.title {
 
   var stateRef = null;
 
+  // 화면에 실제로 세워진 것들 — 검사·점검용 숫자
+  var parts = { me: 0, foe: 0, meHidden: 0, board: 0, secrets: 0, draw: 0, rails: 0 };
+
   function boardCounts(S) {
     var out = [];
     for (var n = 1; n <= 8; n++) out.push((S.board[n] || []).length);
     return out;
   }
 
+  // 손에 든 돌의 숫자까지 서명에 넣는다 — 같은 개수라도 숫자가 바뀌면 다시 세운다
+  function handSig(h) {
+    var out = [];
+    for (var i = 0; i < (h || []).length; i++) {
+      var v = h[i] ? h[i].n : null;
+      out.push(v === null || v === undefined ? '?' : v);
+    }
+    return out.join('.') || '';
+  }
+
   function signature(S, o) {
     return [viewer, S.round, S.turn, S.phase, (S.hp || []).join(','), (S.vp || []).join(','),
-      (S.hand[0] || []).length, (S.hand[1] || []).length, (S.draw || []).length,
+      handSig(S.hand[0]), handSig(S.hand[1]), (S.draw || []).length,
       boardCounts(S).join(','), (S.secrets || []).map(function (x) { return x.owner === null ? 'n' : x.owner; }).join(''),
       o.hl === undefined || o.hl === null ? '-' : o.hl, o.peek === undefined || o.peek === null ? '-' : o.peek,
       o.flip ? 'F' : '', o.die === undefined || o.die === null ? '-' : o.die, o.rolling ? 'R' : ''].join('|');
@@ -2613,20 +2660,25 @@ h1.title {
     var me = S.hand[viewer] || [];
     var foe = S.hand[1 - viewer] || [];
     var i;
+    parts = { me: 0, foe: 0, meHidden: 0, board: 0, secrets: 0, draw: 0, rails: 0 };
 
     // ---- 상대 손 (숫자 앞면이 이쪽을 향해 선다)
     for (i = 0; i < 5; i++) {
       if (i < foe.length) {
         var ft = standTile(foe[i].n, HAND_X[i], FOE_Z, false, rnd(-0.02, 0.02), -0.05);
         dynHands.add(ft);
+        parts.foe++;
       }
     }
-    // ---- 내 손 (장식한 뒷면이 나를 향한다)
+    // ---- 내 손 (장식한 뒷면이 나를 향한다) — 숫자를 모르는 돌(원격)은 '?' 면
     for (i = 0; i < 5; i++) {
       if (i < me.length) {
-        var mt = standTile(me[i].n, HAND_X[i], MY_Z, true, rnd(-0.02, 0.02), 0.05);
+        var myN = (me[i] && me[i].n >= 1 && me[i].n <= 8) ? me[i].n : 0;
+        var mt = standTile(myN, HAND_X[i], MY_Z, true, rnd(-0.02, 0.02), 0.05);
         dynHands.add(mt);
-        if (o.flip) startFlip(mt, i);
+        parts.me++;
+        if (!myN) parts.meHidden++;
+        if (o.flip && myN) startFlip(mt, i);   // 숫자를 모르는 내 돌은 절대 뒤집지 않는다
       }
     }
 
@@ -2637,6 +2689,7 @@ h1.title {
       rail.position.set(0, 0.16, z);
       rail.castShadow = true; rail.receiveShadow = true;
       dynMisc.add(rail);
+      parts.rails++;
       var rail2 = new THREE.Mesh(getGeo('rail2'), railMat);
       rail2.position.set(0, 0.05, z + (z < 0 ? -0.22 : 0.22));
       dynMisc.add(rail2);
@@ -2661,6 +2714,7 @@ h1.title {
         var top = k === show - 1;
         var t = layTile(n, x + (top ? 0 : rnd(-0.06, 0.06)), z + (top ? 0 : rnd(-0.06, 0.06)), 0.22 + k * 0.095, top ? 0 : rnd(-0.14, 0.14));
         dynBoard.add(t);
+        parts.board++;
         if (top) {
           t.userData.slot = n;
           t.userData.baseY = t.position.y;
@@ -2701,6 +2755,7 @@ h1.title {
         up.position.set(SECRET_X[i], 0.28, SECRET_Z);
         up.scale.setScalar(0.92);
         dynSecrets.add(up);
+        parts.secrets++;
         var g2 = new THREE.Mesh(getGeo('glow'), mat.secGlow || (mat.secGlow = new THREE.MeshBasicMaterial({
           color: 0xffd27a, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false
         })));
@@ -2713,6 +2768,7 @@ h1.title {
         down.position.set(SECRET_X[i], 0.3, SECRET_Z);
         down.scale.setScalar(0.92);
         dynSecrets.add(down);
+        parts.secrets++;
         down.userData.secret = i;
         pickables.push(down);
       }
@@ -2720,6 +2776,7 @@ h1.title {
 
     // ---- 더미 (뒤집힌 돌 무더기 — 뒷면이 위로)
     var drawN = Math.min((S.draw || []).length, 9);
+    parts.draw = drawN;
     for (i = 0; i < drawN; i++) {
       var d2 = makeTile(1);
       d2.rotation.x = PI / 2;
@@ -2793,6 +2850,14 @@ h1.title {
   function startFlip(tile, delay) {
     flips.push({ tile: tile, t0: now() + (delay || 0) * 90, dur: 1050, base: tile.rotation.y });
   }
+
+  api.parts = function () {
+    var out = {};
+    for (var k in parts) out[k] = parts[k];
+    out.viewer = viewer;
+    out.error = failed;
+    return out;
+  };
 
   api.setGame = function (S, o) {
     if (!ready || !S) return false;
@@ -4447,7 +4512,8 @@ h1.title {
         ? Array.prototype.slice.call(renderer.getContext().getParameter(renderer.getContext().ALIASED_POINT_SIZE_RANGE) || [0, 0]) : null,
       canvas: canvas ? { w: canvas.width, h: canvas.height, cw: canvas.clientWidth, ch: canvas.clientHeight } : null,
       camera: { yaw: yaw, pitch: pitch, dist: camDist },
-      viewer3d: viewer, error: failed, sig: lastSig
+      viewer3d: viewer, error: failed, sig: lastSig,
+      parts: (function () { var o = {}; for (var k in parts) o[k] = parts[k]; return o; })()
     };
   };
 
@@ -7518,7 +7584,9 @@ h1.title {
   function mePanel(p) {
     var st = '';
     var i;
-    for (i = 0; i < S.hand[p].length; i++) st += backStone(false, flipMine ? 'flip' : '');
+    // 숫자를 모르는 내 돌(원격 대전)은 뒤집어 보여 줄 수 없다 — 어떤 경우에도 숫자는 내 화면에 없다
+    var canFlip = flipMine && !(S && S.mode === 'remote');
+    for (i = 0; i < S.hand[p].length; i++) st += backStone(false, canFlip ? 'flip' : '');
     for (i = S.hand[p].length; i < Abraca.HAND_SIZE; i++) st += backStone(true);
     var owned = S.secretsOwned[p];
     var sec = '';
@@ -7645,11 +7713,32 @@ h1.title {
       + '<span class="badge' + (foe ? '' : ' me') + '">' + badge + '</span></span>'
       + '<span class="hud-sub">'
       + (foe
-        ? '👀 <b>' + S.hand[p].length + '</b> · 🔮 <b>' + sec + '</b> · 🃏 <b>' + S.draw.length + '</b>'
+        ? '🔮 <b>' + sec + '</b> · 🃏 <b>' + S.draw.length + '</b>'
         : '🙈 <b>' + S.hand[p].length + '</b> · 🔮 <b>' + sec + '</b>')
       + '</span>'
       + hearts(p) + vpBox(p)
       + '</section>';
+  }
+
+  // 3D 무대 아래 띠 — 상대 돌이 실제로 몇 번인지 숫자로 읽히게 (3D 타일이 작아도 한눈에)
+  function foeStripHTML(v) {
+    var p = 1 - v;
+    var arr = S.hand[p] || [];
+    var chips = '';
+    for (var i = 0; i < Abraca.HAND_SIZE; i++) {
+      if (i < arr.length) {
+        var n = arr[i] ? arr[i].n : null;
+        if (n === null || n === undefined) chips += '<span class="fstone unk">?</span>';
+        else chips += '<span class="fstone c' + n + '">' + n + '</span>';
+      } else {
+        chips += '<span class="fstone empty">·</span>';
+      }
+    }
+    var isAi = S.mode === 'ai' && p === 1;
+    return '<div class="foe-strip">'
+      + '<span class="strip-label">👀 ' + (isAi ? 'AI' : '상대') + ' 돌</span>'
+      + '<span class="fstones">' + chips + '</span>'
+      + '</div>';
   }
 
   // 3D 화면 아래 마법진 띠 — 숫자별 “나온 돌/전체”와 상대 손(👤), 빗나간 숫자
@@ -7697,6 +7786,7 @@ h1.title {
         + '<div class="col left">'
         + hudHTML(1 - v, 'foe')
         + '<div class="scene-slot"><span class="scene-tip">↔ 끌어서 시점 · 돌을 눌러 자세히</span></div>'
+        + foeStripHTML(v)
         + lastLineHTML()
         + '</div>'
         + boardStripHTML(v)
@@ -8135,10 +8225,12 @@ h1.title {
 
   var R = null;            // 서버가 내 눈에 맞춰 준 방 상태
   var rseq = 0;            // 마지막으로 처리한 소식 번호
+  var rAnimSeq = 0;        // 마지막으로 화면에 보여 준 소식 번호(연출 중복 방지)
   var rTimer = null;
   var rBusy = false;
   var rPlaying = false;
   var rQueue = [];
+  var rLog = [];           // 최근 소식을 어떻게 처리했는지 (점검용, 최대 12줄)
   var rNotice = '';
   var rRoundShown = -1;
 
@@ -8205,6 +8297,7 @@ h1.title {
     if (!d || !d.room) return false;
     R = d.room;
     S = buildRemoteState(R);
+    // 소식 번호만 맞춰 둔다 — 연출용 rAnimSeq 는 enqueueRemote 가 따로 센다
     if (typeof d.seq === 'number') rseq = d.seq;
     if (R.notice) rNotice = R.notice;
     else if (R.phase === 'cast' || R.phase === 'roundEnd' || R.phase === 'gameEnd') rNotice = '';
@@ -8230,6 +8323,9 @@ h1.title {
   function remoteSync() {
     if (!remoteMode()) return;
     if (rBusy) { startPoll(); return; }
+    // 주문 연출(2.4초)을 보여 주는 중에는 폴링 답으로 판을 갈아 끼우지 않는다.
+    // 갈아 끼우면 연출 뒤에 생명·돌·로그가 어긋난다. 연출이 끝나면 다음 폴링이 맞춘다.
+    if (busy || rPlaying) { startPoll(); return; }
     rBusy = true;
     api('GET', 'api/room?since=' + rseq).then(function (d) {
       rBusy = false;
@@ -8237,6 +8333,10 @@ h1.title {
         rNotice = d && d.ok === false ? remoteErrorText(d) : '서버에 닿지 않아요. 잠시 뒤 다시 해 볼게요.';
         if (S) { S.notice = rNotice; paint(); }
         else paint();
+        startPoll();
+        return;
+      }
+      if (busy || rPlaying) {          // 답을 기다리는 사이 연출이 시작됐다
         startPoll();
         return;
       }
@@ -8256,10 +8356,21 @@ h1.title {
     }
   }
 
+  function rNote(ev, how) {
+    rLog.push({ seq: ev && ev.seq, kind: ev && ev.kind, player: ev && ev.player, viewer: viewer(), how: how });
+    if (rLog.length > 12) rLog.shift();
+  }
+
   function enqueueRemote(evs) {
     for (var i = 0; i < evs.length; i++) {
       var ev = evs[i];
-      if (!ev || ev.kind === 'start' || ev.kind === 'next') continue;
+      if (!ev) continue;
+      if (ev.seq && ev.seq <= rAnimSeq) { rNote(ev, 'old'); continue; }   // 이미 보여 준 소식
+      if (ev.seq) rAnimSeq = ev.seq;
+      if (ev.kind === 'start' || ev.kind === 'next' || ev.kind === 'blocked') { rNote(ev, 'meta'); continue; }
+      // 내가 외친 주문은 내 화면에서 이미 연출했다 — 폴링으로 한 번 더 보여 주지 않는다
+      if (ev.player === viewer()) { rNote(ev, 'mine'); continue; }
+      rNote(ev, 'play');
       rQueue.push(ev);
     }
     if (!rPlaying) drainRemote();
@@ -8270,11 +8381,13 @@ h1.title {
     rPlaying = true;
     try {
       while (rQueue.length) await playRemoteEvent(rQueue.shift());
-    } catch (e) {}
+    } catch (e) {
+      rLog.push({ how: 'error', why: String((e && e.message) || e), kind: rQueue.length ? 'queue' : 'item' });
+      if (rLog.length > 12) rLog.shift();
+    }
     rPlaying = false;
     if (S) paint();
   }
-
   function stageRemoteResult(ev) {
     var sp = ev.spell ? Abraca.spellOf(ev.spell) : null;
     var who = S && S.names ? esc(S.names[ev.player]) : '상대';
@@ -8329,6 +8442,7 @@ h1.title {
     if (d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
     applyRoom(d);
     rseq = d.seq || 0;
+    rAnimSeq = rseq;
     rRoundShown = -1;
     lastLine = '';
     paint();
@@ -8353,7 +8467,7 @@ h1.title {
       return;
     }
     applyRoom(d);
-    if (typeof d.seq === 'number') rseq = d.seq;
+    if (typeof d.seq === 'number') { rseq = d.seq; if (rseq > rAnimSeq) rAnimSeq = rseq; }
     var ev = d.event || { player: viewer(), spell: n, success: false, hpDelta: [0, 0] };
     if (ev.roll !== null && ev.roll !== undefined) {
       sfx('die');
@@ -8382,7 +8496,7 @@ h1.title {
     var d = await api('POST', 'api/room/end_turn', {});
     if (!d || d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
     applyRoom(d);
-    if (typeof d.seq === 'number') rseq = d.seq;
+    if (typeof d.seq === 'number') { rseq = d.seq; if (rseq > rAnimSeq) rAnimSeq = rseq; }
     lastLine = S.names[viewer()] + ': 멈추고 돌을 채웠어요';
     paint();
     startPoll();
@@ -8393,6 +8507,7 @@ h1.title {
     if (!d || d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
     applyRoom(d);
     rseq = d.seq || 0;
+    rAnimSeq = rseq;
     rRoundShown = -1;
     lastLine = '';
     paint();
@@ -8404,7 +8519,7 @@ h1.title {
     var d = await api('POST', 'api/room/next_round', {});
     if (!d || d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
     applyRoom(d);
-    if (typeof d.seq === 'number') rseq = d.seq;
+    if (typeof d.seq === 'number') { rseq = d.seq; if (rseq > rAnimSeq) rAnimSeq = rseq; }
     rRoundShown = -1;
     lastLine = S.round + '판 시작!';
     if (S.phase === 'gameEnd') { endSfx(); }
@@ -8588,6 +8703,9 @@ h1.title {
       stopPoll();
       R = null;
       S = null;
+      rQueue = [];
+      rseq = 0;
+      rAnimSeq = 0;
       rRoundShown = -1;
       remoteJoin();
       return;
@@ -8756,6 +8874,9 @@ h1.title {
         lastLine = '';
         rNotice = '';
         rRoundShown = -1;
+        rQueue = [];
+        rseq = 0;
+        rAnimSeq = 0;
         stopPoll();
         hideSheet(); hideVeil(); hideStage();
         syncBgm();
@@ -8840,6 +8961,8 @@ h1.title {
     audio: { files: function () { return audioFiles(); }, unlock: unlockAudio, play: playFile, bgm: function () { return bgmAudio(); }, startBgm: startBgm, stopBgm: stopBgm },
     remote: {
       state: function () { return R; }, seq: function () { return rseq; }, sync: remoteSync,
+      animSeq: function () { return rAnimSeq; }, playing: function () { return rPlaying; },
+      log: function () { return rLog.slice(); },
       join: remoteJoin, cast: remoteCast, endTurn: remoteEndTurn, nextRound: remoteNextRound,
       newMatch: remoteNewMatch,
       build: buildRemoteState, mode: remoteMode, queue: function () { return rQueue.slice(); },

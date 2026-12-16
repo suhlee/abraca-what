@@ -26,6 +26,7 @@
     api.shake = noop; api.resize = noop; api.tilt = noop; api.resetView = noop;
     api.screenPoint = function () { return null; };
     api.tileScreen = function () { return null; };
+    api.parts = function () { return { me: 0, foe: 0, meHidden: 0, board: 0, secrets: 0, draw: 0, rails: 0, viewer: 0, error: 'three 없음' }; };
     api.hitTest = function () { return null; };
     api.stats = function () { return { ok: false, webgl: false, why: 'three 없음' }; };
     api.failed = function () { return false; };
@@ -249,10 +250,14 @@
   }
 
   // 돌 앞면 — 룬 숫자와 보석빛
+  // 숫자를 아는 돌(n=1~8)과 모르는 돌(원격 대전의 내 손 — n 이 null)을 모두 그린다.
+  // 모르는 돌은 숫자 대신 '?' 만 새겨서, 어떤 경우에도 남의 손 숫자가 새어 나가지 않는다.
   function faceTexture(n) {
-    if (tex['face' + n]) return tex['face' + n];
+    var known = (n >= 1 && n <= 8);
+    var key = known ? ('face' + n) : 'faceHidden';
+    if (tex[key]) return tex[key];
     var W = 256, H = 336, c = cv(W, H), g = c.getContext('2d');
-    var gem = GEM[n];
+    var gem = known ? GEM[n] : ['#a892d8', '#2a2044'];
     g.clearRect(0, 0, W, H);
     // 돌 몸통
     var body = g.createLinearGradient(0, 0, W, H);
@@ -288,29 +293,32 @@
     g.lineWidth = 1.2; g.strokeStyle = 'rgba(0,0,0,.7)';
     g.beginPath(); g.arc(cx, cy, R + 3, 0, TAU); g.stroke();
 
-    // 숫자
+    // 숫자 (모르는 돌은 '?')
+    var label = known ? String(n) : '?';
     g.save();
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '700 158px Jua, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
     g.shadowColor = gem[0]; g.shadowBlur = 30;
     g.fillStyle = gem[0];
-    g.fillText(String(n), cx, cy + 4);
+    g.fillText(label, cx, cy + 4);
     g.shadowBlur = 10;
     g.fillStyle = 'rgba(255,255,255,.92)';
-    g.fillText(String(n), cx, cy + 4);
+    g.fillText(label, cx, cy + 4);
     g.restore();
 
     // 숫자만큼의 작은 다이아 (이 돌이 몇 개 있는지 한눈에)
-    var dw = 11, gap = 3;
-    var total = n * (dw + gap) - gap;
-    for (var d = 0; d < n; d++) {
-      var dx = cx - total / 2 + d * (dw + gap) + dw / 2;
-      var dy = H * 0.855;
-      g.save(); g.translate(dx, dy); g.rotate(PI / 4);
-      g.fillStyle = gem[0]; g.globalAlpha = 0.9;
-      g.fillRect(-dw / 2, -dw / 2, dw, dw);
-      g.globalAlpha = 1;
-      g.restore();
+    if (known) {
+      var dw = 11, gap = 3;
+      var total = n * (dw + gap) - gap;
+      for (var d = 0; d < n; d++) {
+        var dx = cx - total / 2 + d * (dw + gap) + dw / 2;
+        var dy = H * 0.855;
+        g.save(); g.translate(dx, dy); g.rotate(PI / 4);
+        g.fillStyle = gem[0]; g.globalAlpha = 0.9;
+        g.fillRect(-dw / 2, -dw / 2, dw, dw);
+        g.globalAlpha = 1;
+        g.restore();
+      }
     }
     // 모서리 장식
     g.strokeStyle = 'rgba(255,226,170,.28)'; g.lineWidth = 2;
@@ -321,8 +329,8 @@
       g.lineTo(q[0], q[1] + q[3] * 22);
       g.stroke();
     });
-    tex['face' + n] = mkTex(c);
-    return tex['face' + n];
+    tex[key] = mkTex(c);
+    return tex[key];
   }
 
   // 돌 뒷면 — 금빛 봉인 문양 (내 돌은 이 면이 나를 향한다)
@@ -678,7 +686,7 @@
   }
 
   function frontMaterial(n) {
-    var k = 'f' + n;
+    var k = 'f' + ((n >= 1 && n <= 8) ? n : 'hidden');
     if (mat[k]) return mat[k];
     var t = faceTexture(n);
     mat[k] = new THREE.MeshStandardMaterial({
@@ -706,6 +714,7 @@
 
   // 앞면(front)·뒷면(back)·옆면이 있는 도톰한 마법석
   function makeTile(n) {
+    if (!(n >= 1 && n <= 8)) n = 0;   // 모르는 숫자 → '?' 면
     var g = new THREE.Group();
     var body = new THREE.Mesh(getGeo('tile'), sideMaterial());
     body.castShadow = true; body.receiveShadow = true;
@@ -751,15 +760,28 @@
 
   var stateRef = null;
 
+  // 화면에 실제로 세워진 것들 — 검사·점검용 숫자
+  var parts = { me: 0, foe: 0, meHidden: 0, board: 0, secrets: 0, draw: 0, rails: 0 };
+
   function boardCounts(S) {
     var out = [];
     for (var n = 1; n <= 8; n++) out.push((S.board[n] || []).length);
     return out;
   }
 
+  // 손에 든 돌의 숫자까지 서명에 넣는다 — 같은 개수라도 숫자가 바뀌면 다시 세운다
+  function handSig(h) {
+    var out = [];
+    for (var i = 0; i < (h || []).length; i++) {
+      var v = h[i] ? h[i].n : null;
+      out.push(v === null || v === undefined ? '?' : v);
+    }
+    return out.join('.') || '';
+  }
+
   function signature(S, o) {
     return [viewer, S.round, S.turn, S.phase, (S.hp || []).join(','), (S.vp || []).join(','),
-      (S.hand[0] || []).length, (S.hand[1] || []).length, (S.draw || []).length,
+      handSig(S.hand[0]), handSig(S.hand[1]), (S.draw || []).length,
       boardCounts(S).join(','), (S.secrets || []).map(function (x) { return x.owner === null ? 'n' : x.owner; }).join(''),
       o.hl === undefined || o.hl === null ? '-' : o.hl, o.peek === undefined || o.peek === null ? '-' : o.peek,
       o.flip ? 'F' : '', o.die === undefined || o.die === null ? '-' : o.die, o.rolling ? 'R' : ''].join('|');
@@ -773,20 +795,25 @@
     var me = S.hand[viewer] || [];
     var foe = S.hand[1 - viewer] || [];
     var i;
+    parts = { me: 0, foe: 0, meHidden: 0, board: 0, secrets: 0, draw: 0, rails: 0 };
 
     // ---- 상대 손 (숫자 앞면이 이쪽을 향해 선다)
     for (i = 0; i < 5; i++) {
       if (i < foe.length) {
         var ft = standTile(foe[i].n, HAND_X[i], FOE_Z, false, rnd(-0.02, 0.02), -0.05);
         dynHands.add(ft);
+        parts.foe++;
       }
     }
-    // ---- 내 손 (장식한 뒷면이 나를 향한다)
+    // ---- 내 손 (장식한 뒷면이 나를 향한다) — 숫자를 모르는 돌(원격)은 '?' 면
     for (i = 0; i < 5; i++) {
       if (i < me.length) {
-        var mt = standTile(me[i].n, HAND_X[i], MY_Z, true, rnd(-0.02, 0.02), 0.05);
+        var myN = (me[i] && me[i].n >= 1 && me[i].n <= 8) ? me[i].n : 0;
+        var mt = standTile(myN, HAND_X[i], MY_Z, true, rnd(-0.02, 0.02), 0.05);
         dynHands.add(mt);
-        if (o.flip) startFlip(mt, i);
+        parts.me++;
+        if (!myN) parts.meHidden++;
+        if (o.flip && myN) startFlip(mt, i);   // 숫자를 모르는 내 돌은 절대 뒤집지 않는다
       }
     }
 
@@ -797,6 +824,7 @@
       rail.position.set(0, 0.16, z);
       rail.castShadow = true; rail.receiveShadow = true;
       dynMisc.add(rail);
+      parts.rails++;
       var rail2 = new THREE.Mesh(getGeo('rail2'), railMat);
       rail2.position.set(0, 0.05, z + (z < 0 ? -0.22 : 0.22));
       dynMisc.add(rail2);
@@ -821,6 +849,7 @@
         var top = k === show - 1;
         var t = layTile(n, x + (top ? 0 : rnd(-0.06, 0.06)), z + (top ? 0 : rnd(-0.06, 0.06)), 0.22 + k * 0.095, top ? 0 : rnd(-0.14, 0.14));
         dynBoard.add(t);
+        parts.board++;
         if (top) {
           t.userData.slot = n;
           t.userData.baseY = t.position.y;
@@ -861,6 +890,7 @@
         up.position.set(SECRET_X[i], 0.28, SECRET_Z);
         up.scale.setScalar(0.92);
         dynSecrets.add(up);
+        parts.secrets++;
         var g2 = new THREE.Mesh(getGeo('glow'), mat.secGlow || (mat.secGlow = new THREE.MeshBasicMaterial({
           color: 0xffd27a, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false
         })));
@@ -873,6 +903,7 @@
         down.position.set(SECRET_X[i], 0.3, SECRET_Z);
         down.scale.setScalar(0.92);
         dynSecrets.add(down);
+        parts.secrets++;
         down.userData.secret = i;
         pickables.push(down);
       }
@@ -880,6 +911,7 @@
 
     // ---- 더미 (뒤집힌 돌 무더기 — 뒷면이 위로)
     var drawN = Math.min((S.draw || []).length, 9);
+    parts.draw = drawN;
     for (i = 0; i < drawN; i++) {
       var d2 = makeTile(1);
       d2.rotation.x = PI / 2;
@@ -953,6 +985,14 @@
   function startFlip(tile, delay) {
     flips.push({ tile: tile, t0: now() + (delay || 0) * 90, dur: 1050, base: tile.rotation.y });
   }
+
+  api.parts = function () {
+    var out = {};
+    for (var k in parts) out[k] = parts[k];
+    out.viewer = viewer;
+    out.error = failed;
+    return out;
+  };
 
   api.setGame = function (S, o) {
     if (!ready || !S) return false;
@@ -2607,7 +2647,8 @@
         ? Array.prototype.slice.call(renderer.getContext().getParameter(renderer.getContext().ALIASED_POINT_SIZE_RANGE) || [0, 0]) : null,
       canvas: canvas ? { w: canvas.width, h: canvas.height, cw: canvas.clientWidth, ch: canvas.clientHeight } : null,
       camera: { yaw: yaw, pitch: pitch, dist: camDist },
-      viewer3d: viewer, error: failed, sig: lastSig
+      viewer3d: viewer, error: failed, sig: lastSig,
+      parts: (function () { var o = {}; for (var k in parts) o[k] = parts[k]; return o; })()
     };
   };
 

@@ -530,7 +530,9 @@
   function mePanel(p) {
     var st = '';
     var i;
-    for (i = 0; i < S.hand[p].length; i++) st += backStone(false, flipMine ? 'flip' : '');
+    // 숫자를 모르는 내 돌(원격 대전)은 뒤집어 보여 줄 수 없다 — 어떤 경우에도 숫자는 내 화면에 없다
+    var canFlip = flipMine && !(S && S.mode === 'remote');
+    for (i = 0; i < S.hand[p].length; i++) st += backStone(false, canFlip ? 'flip' : '');
     for (i = S.hand[p].length; i < Abraca.HAND_SIZE; i++) st += backStone(true);
     var owned = S.secretsOwned[p];
     var sec = '';
@@ -657,11 +659,32 @@
       + '<span class="badge' + (foe ? '' : ' me') + '">' + badge + '</span></span>'
       + '<span class="hud-sub">'
       + (foe
-        ? '👀 <b>' + S.hand[p].length + '</b> · 🔮 <b>' + sec + '</b> · 🃏 <b>' + S.draw.length + '</b>'
+        ? '🔮 <b>' + sec + '</b> · 🃏 <b>' + S.draw.length + '</b>'
         : '🙈 <b>' + S.hand[p].length + '</b> · 🔮 <b>' + sec + '</b>')
       + '</span>'
       + hearts(p) + vpBox(p)
       + '</section>';
+  }
+
+  // 3D 무대 아래 띠 — 상대 돌이 실제로 몇 번인지 숫자로 읽히게 (3D 타일이 작아도 한눈에)
+  function foeStripHTML(v) {
+    var p = 1 - v;
+    var arr = S.hand[p] || [];
+    var chips = '';
+    for (var i = 0; i < Abraca.HAND_SIZE; i++) {
+      if (i < arr.length) {
+        var n = arr[i] ? arr[i].n : null;
+        if (n === null || n === undefined) chips += '<span class="fstone unk">?</span>';
+        else chips += '<span class="fstone c' + n + '">' + n + '</span>';
+      } else {
+        chips += '<span class="fstone empty">·</span>';
+      }
+    }
+    var isAi = S.mode === 'ai' && p === 1;
+    return '<div class="foe-strip">'
+      + '<span class="strip-label">👀 ' + (isAi ? 'AI' : '상대') + ' 돌</span>'
+      + '<span class="fstones">' + chips + '</span>'
+      + '</div>';
   }
 
   // 3D 화면 아래 마법진 띠 — 숫자별 “나온 돌/전체”와 상대 손(👤), 빗나간 숫자
@@ -709,6 +732,7 @@
         + '<div class="col left">'
         + hudHTML(1 - v, 'foe')
         + '<div class="scene-slot"><span class="scene-tip">↔ 끌어서 시점 · 돌을 눌러 자세히</span></div>'
+        + foeStripHTML(v)
         + lastLineHTML()
         + '</div>'
         + boardStripHTML(v)
@@ -1147,10 +1171,12 @@
 
   var R = null;            // 서버가 내 눈에 맞춰 준 방 상태
   var rseq = 0;            // 마지막으로 처리한 소식 번호
+  var rAnimSeq = 0;        // 마지막으로 화면에 보여 준 소식 번호(연출 중복 방지)
   var rTimer = null;
   var rBusy = false;
   var rPlaying = false;
   var rQueue = [];
+  var rLog = [];           // 최근 소식을 어떻게 처리했는지 (점검용, 최대 12줄)
   var rNotice = '';
   var rRoundShown = -1;
 
@@ -1217,6 +1243,7 @@
     if (!d || !d.room) return false;
     R = d.room;
     S = buildRemoteState(R);
+    // 소식 번호만 맞춰 둔다 — 연출용 rAnimSeq 는 enqueueRemote 가 따로 센다
     if (typeof d.seq === 'number') rseq = d.seq;
     if (R.notice) rNotice = R.notice;
     else if (R.phase === 'cast' || R.phase === 'roundEnd' || R.phase === 'gameEnd') rNotice = '';
@@ -1242,6 +1269,9 @@
   function remoteSync() {
     if (!remoteMode()) return;
     if (rBusy) { startPoll(); return; }
+    // 주문 연출(2.4초)을 보여 주는 중에는 폴링 답으로 판을 갈아 끼우지 않는다.
+    // 갈아 끼우면 연출 뒤에 생명·돌·로그가 어긋난다. 연출이 끝나면 다음 폴링이 맞춘다.
+    if (busy || rPlaying) { startPoll(); return; }
     rBusy = true;
     api('GET', 'api/room?since=' + rseq).then(function (d) {
       rBusy = false;
@@ -1249,6 +1279,10 @@
         rNotice = d && d.ok === false ? remoteErrorText(d) : '서버에 닿지 않아요. 잠시 뒤 다시 해 볼게요.';
         if (S) { S.notice = rNotice; paint(); }
         else paint();
+        startPoll();
+        return;
+      }
+      if (busy || rPlaying) {          // 답을 기다리는 사이 연출이 시작됐다
         startPoll();
         return;
       }
@@ -1268,10 +1302,21 @@
     }
   }
 
+  function rNote(ev, how) {
+    rLog.push({ seq: ev && ev.seq, kind: ev && ev.kind, player: ev && ev.player, viewer: viewer(), how: how });
+    if (rLog.length > 12) rLog.shift();
+  }
+
   function enqueueRemote(evs) {
     for (var i = 0; i < evs.length; i++) {
       var ev = evs[i];
-      if (!ev || ev.kind === 'start' || ev.kind === 'next') continue;
+      if (!ev) continue;
+      if (ev.seq && ev.seq <= rAnimSeq) { rNote(ev, 'old'); continue; }   // 이미 보여 준 소식
+      if (ev.seq) rAnimSeq = ev.seq;
+      if (ev.kind === 'start' || ev.kind === 'next' || ev.kind === 'blocked') { rNote(ev, 'meta'); continue; }
+      // 내가 외친 주문은 내 화면에서 이미 연출했다 — 폴링으로 한 번 더 보여 주지 않는다
+      if (ev.player === viewer()) { rNote(ev, 'mine'); continue; }
+      rNote(ev, 'play');
       rQueue.push(ev);
     }
     if (!rPlaying) drainRemote();
@@ -1282,11 +1327,13 @@
     rPlaying = true;
     try {
       while (rQueue.length) await playRemoteEvent(rQueue.shift());
-    } catch (e) {}
+    } catch (e) {
+      rLog.push({ how: 'error', why: String((e && e.message) || e), kind: rQueue.length ? 'queue' : 'item' });
+      if (rLog.length > 12) rLog.shift();
+    }
     rPlaying = false;
     if (S) paint();
   }
-
   function stageRemoteResult(ev) {
     var sp = ev.spell ? Abraca.spellOf(ev.spell) : null;
     var who = S && S.names ? esc(S.names[ev.player]) : '상대';
@@ -1341,6 +1388,7 @@
     if (d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
     applyRoom(d);
     rseq = d.seq || 0;
+    rAnimSeq = rseq;
     rRoundShown = -1;
     lastLine = '';
     paint();
@@ -1365,7 +1413,7 @@
       return;
     }
     applyRoom(d);
-    if (typeof d.seq === 'number') rseq = d.seq;
+    if (typeof d.seq === 'number') { rseq = d.seq; if (rseq > rAnimSeq) rAnimSeq = rseq; }
     var ev = d.event || { player: viewer(), spell: n, success: false, hpDelta: [0, 0] };
     if (ev.roll !== null && ev.roll !== undefined) {
       sfx('die');
@@ -1394,7 +1442,7 @@
     var d = await api('POST', 'api/room/end_turn', {});
     if (!d || d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
     applyRoom(d);
-    if (typeof d.seq === 'number') rseq = d.seq;
+    if (typeof d.seq === 'number') { rseq = d.seq; if (rseq > rAnimSeq) rAnimSeq = rseq; }
     lastLine = S.names[viewer()] + ': 멈추고 돌을 채웠어요';
     paint();
     startPoll();
@@ -1405,6 +1453,7 @@
     if (!d || d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
     applyRoom(d);
     rseq = d.seq || 0;
+    rAnimSeq = rseq;
     rRoundShown = -1;
     lastLine = '';
     paint();
@@ -1416,7 +1465,7 @@
     var d = await api('POST', 'api/room/next_round', {});
     if (!d || d.ok === false) { rNotice = remoteErrorText(d); paint(); return; }
     applyRoom(d);
-    if (typeof d.seq === 'number') rseq = d.seq;
+    if (typeof d.seq === 'number') { rseq = d.seq; if (rseq > rAnimSeq) rAnimSeq = rseq; }
     rRoundShown = -1;
     lastLine = S.round + '판 시작!';
     if (S.phase === 'gameEnd') { endSfx(); }
@@ -1600,6 +1649,9 @@
       stopPoll();
       R = null;
       S = null;
+      rQueue = [];
+      rseq = 0;
+      rAnimSeq = 0;
       rRoundShown = -1;
       remoteJoin();
       return;
@@ -1768,6 +1820,9 @@
         lastLine = '';
         rNotice = '';
         rRoundShown = -1;
+        rQueue = [];
+        rseq = 0;
+        rAnimSeq = 0;
         stopPoll();
         hideSheet(); hideVeil(); hideStage();
         syncBgm();
@@ -1852,6 +1907,8 @@
     audio: { files: function () { return audioFiles(); }, unlock: unlockAudio, play: playFile, bgm: function () { return bgmAudio(); }, startBgm: startBgm, stopBgm: stopBgm },
     remote: {
       state: function () { return R; }, seq: function () { return rseq; }, sync: remoteSync,
+      animSeq: function () { return rAnimSeq; }, playing: function () { return rPlaying; },
+      log: function () { return rLog.slice(); },
       join: remoteJoin, cast: remoteCast, endTurn: remoteEndTurn, nextRound: remoteNextRound,
       newMatch: remoteNewMatch,
       build: buildRemoteState, mode: remoteMode, queue: function () { return rQueue.slice(); },
