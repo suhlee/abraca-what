@@ -287,21 +287,20 @@ h1.title {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), inset 0 -10px 18px -14px #000, 0 14px 22px -20px #000;
 }
 .seat { position: relative; }
-.seat.foe-seat { transform: rotateX(3deg); }
-.seat.my-seat { transform: rotateX(6deg) translateZ(8px); }
+.seat.foe-seat { transform: none; }
+.seat.my-seat { transform: none; }
 
 /* 마법석 받침대 — 상대 돌은 앞면이, 내 돌은 두툼한 뒷면이 보인다 */
 .rack {
   position: relative; margin-top: 9px; padding: 13px 8px 15px; border-radius: 13px;
-  transform: rotateX(9deg); transform-style: preserve-3d;
+  transform: none; transform-style: flat;
   background: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(0, 0, 0, .34));
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, .06), inset 0 -7px 14px rgba(0, 0, 0, .55);
 }
 .rack::after {
-  content: ''; position: absolute; left: 6px; right: 6px; bottom: -4px; height: 9px;
+  content: ''; position: absolute; left: 6px; right: 6px; bottom: -4px; height: 6px;
   border-radius: 0 0 9px 9px;
   background: linear-gradient(180deg, #33204f, #100a22);
-  transform: rotateX(-42deg); transform-origin: top center;
 }
 .rack .racklabel { position: absolute; left: 7px; top: -7px; }
 .rack .racklabel .badge { background: rgba(247, 214, 139, .16); color: var(--gold); }
@@ -310,7 +309,7 @@ h1.title {
 /* 돌 하나 = 앞면(보석/뒷면) + 윗면 + 옆면 + 탁자에 드리우는 그림자 */
 .stone3d {
   position: relative; flex: none; width: 34px; height: 34px;
-  transform-style: preserve-3d; transform: rotateX(-10deg);
+  transform-style: flat; transform: none;
 }
 /* 돌 몸통 — 아래로 두께가 있고(그림자) 위·옆면이 보인다 */
 .stone3d::before {
@@ -326,18 +325,16 @@ h1.title {
 }
 .stone3d > .gem { border-radius: 50%; }
 .stone3d .s-top {
-  position: absolute; left: 2px; right: 2px; top: -5px; height: 6px; z-index: 2;
+  position: absolute; left: 2px; right: 2px; top: -3px; height: 4px; z-index: 2;
   border-radius: 5px 5px 2px 2px;
   background: linear-gradient(180deg, rgba(255, 255, 255, .62), var(--c, #9a8ad0));
   box-shadow: 0 1px 0 rgba(255, 255, 255, .28);
-  transform: rotateX(62deg); transform-origin: bottom center;
   opacity: .7; filter: saturate(.95);
 }
 .stone3d .s-side {
-  position: absolute; top: 2px; bottom: 2px; right: -4px; width: 6px; z-index: 2;
+  position: absolute; top: 2px; bottom: 2px; right: -3px; width: 4px; z-index: 2;
   border-radius: 2px 5px 5px 2px;
   background: linear-gradient(90deg, rgba(0, 0, 0, .72), rgba(0, 0, 0, .2));
-  transform: rotateY(-60deg); transform-origin: left center;
 }
 .stone3d .s-shadow {
   position: absolute; left: -7px; right: -11px; bottom: -11px; height: 12px; z-index: 0;
@@ -388,7 +385,7 @@ h1.title {
 
 .surface {
   position: relative; margin-top: 7px; padding: 10px 9px 9px; border-radius: 16px;
-  transform: rotateX(26deg); transform-style: preserve-3d; transform-origin: 50% 42%;
+  transform: rotateX(16deg); transform-style: flat; transform-origin: 50% 42%;
   background:
     radial-gradient(80% 60% at 50% 24%, rgba(122, 90, 200, .18), rgba(0, 0, 0, 0) 70%),
     linear-gradient(180deg, #170e33, #0e0824);
